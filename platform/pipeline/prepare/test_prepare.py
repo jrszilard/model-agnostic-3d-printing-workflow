@@ -116,6 +116,7 @@ class CacheAndBoundedPassTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 prepare.validate_slice_args(args)
         prepare.validate_slice_args(["--machine", "Example", "--infill", "15", "--set", "perimeters=2"])
+        prepare.validate_slice_args(["--label-pieces", "--brim", "0"])     # a flag: per-piece Cancel Object labels
 
     def test_colour_regions_must_be_declared_outputs(self):
         ok = {"parts/x/stl/x-white.stl"}

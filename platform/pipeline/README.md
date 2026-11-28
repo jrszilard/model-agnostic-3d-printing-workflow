@@ -250,6 +250,9 @@ extruding where they had stood and the three sound pieces had to be stopped with
 slice.sh --label-pieces [other options] <outdir> <plate.stl>...
 ```
 
+Through `prepare.sh`, add `--label-pieces` to the recipe's `slice_args`; the plate inventory then
+names the pieces and counts them in the labelled project as it does in a merged one.
+
 - `slice/object_plate.py` splits the plate into its detached pieces (the inventory's rule: joined
   through shared edges) and writes `plate_objects.3mf`, one named object per piece, plus
   `plate_objects.json`. Names are the inventory's IDs when the output directory already holds

@@ -92,7 +92,7 @@ def validate_slice_args(args, colour_paths=()):
     stage's key covers it. A path from anywhere else would be an unbound input."""
     valued = {"--support-angle", "--brim", "--infill", "--rotate-x", "--rotate-y", "--rotate-z",
               "--process", "--machine", "--filament", "--set", "--colour", "--colour-names"}
-    flags = {"--support", "--support=normal", "--support=tree", "--on-build-plate-only"}
+    flags = {"--support", "--support=normal", "--support=tree", "--on-build-plate-only", "--label-pieces"}
     index = 0
     while index < len(args):
         option = args[index]; index += 1
