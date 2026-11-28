@@ -194,6 +194,7 @@ a mismatch. Re-run the hook through `slice.sh`, then verify and hand off again.
 --brim <mm>              --infill <pct>          --rotate-x/-y/-z <deg>
 --process/--machine/--filament <name>            --set key=value  (repeatable, any print-config key)
 --spec <part-dir|spec.yaml>                       --post <script>  (repeatable)
+--label-pieces   (one named object per piece: cancel one at the printer; see below)
 FIL="Prusament PETG @COREONE"                    (env; Prusament PLA @COREONE by default)
 ```
 Defaults: machine `Prusa CORE One 0.4 nozzle`, process `0.20mm SPEED @COREONE 0.4`, filament
@@ -237,6 +238,45 @@ runtime gate. Do not copy nonzero settings from historical plates as adhesion in
 - `--rotate-x/-y/-z` **work natively** (no segfault, unlike OrcaSlicer 2.4.1), so print orientation
   no longer needs baking into a dedicated `…-print.stl`. There is **no CLI auto-orient**;
   `--orient` warns and is ignored.
+
+## piece labels — cancel ONE failed piece at the printer (`--label-pieces`)
+
+A plate goes to the slicer as one merged STL, so the G-code carries one `M486` object and the
+printer's Cancel Object menu can only cancel everything. A running job's file cannot be edited. On
+2026-11-27 a six-piece plate lost its three small standing pieces at 2 mm of 30; the printer kept
+extruding where they had stood and the three sound pieces had to be stopped with them.
+
+```bash
+slice.sh --label-pieces [other options] <outdir> <plate.stl>...
+```
+
+- `slice/object_plate.py` splits the plate into its detached pieces (the inventory's rule: joined
+  through shared edges) and writes `plate_objects.3mf`, one named object per piece, plus
+  `plate_objects.json`. Names are the inventory's IDs when the output directory already holds
+  `plate-request.json` and `inventory-catalog.json` (`D03`, `CLIP-1`, `CLIP-2`), else `P1`, `P2`, …
+  left to right. One piece on the plate: nothing is written and the slice is the usual one.
+- PrusaSlicer 2.9.6 slices that project as ONE plate and, with the vendor profiles'
+  `gcode_label_objects = firmware`, labels each piece itself. Same plate, not the same file: on the
+  six-piece plate above the object slice differed by 0.03 g in 100.85 g and 46 s in 4 h 21 min, with
+  the same extrusion bounds to 0.01 mm. Re-run any G-code check a part depends on.
+- `slice/hooks/object-labels-layer-change.py` is added as the first post hook. The slicer switches
+  the label before the travel inside a layer but AFTER it at a layer change, so that travel belongs
+  to the piece printed last in the old layer; cancel that piece and the next one starts wherever
+  the nozzle was, every layer (149 of 149 layer changes on that plate). The hook moves the two
+  label lines ahead of the travel and touches no motion line.
+- `verify-slice.sh` then runs `verify/object_labels_check.py` (`OBJECT_LABELS_RESULT`, exit 17 via
+  handoff) on the final bytes: every piece named, every model move under its own piece's label and
+  on its own piece, relative extrusion, and every block skippable by the firmware's rule (Buddy
+  8.0.0: each G0–G3 of a cancelled object is a no-op) without moving where anything else starts or
+  changing the retraction. `--simulate` replays the file once per piece with it cancelled.
+- Not with `--colour` (one object with modifier regions) or `--rotate-*` (the slicer would turn
+  each piece about itself; export the plate already turned).
+
+At the printer, during the print, the Cancel Object menu lists the pieces by name (the firmware shows names for the
+first 16 objects, 32 characters each, and numbers after; it tracks 1024). Cancel is a skip, not a
+removal: pause and take a loose piece off the bed. A piece cancelled while the nozzle is on it
+stops mid-line unretracted, so the next piece may start with a small blob. **Not yet tried on a
+printer** as of 2026-11-27: the firmware's behaviour above is read from its source.
 
 ## Setup — PrusaSlicer flatpak (reproducing this machine)
 ```bash

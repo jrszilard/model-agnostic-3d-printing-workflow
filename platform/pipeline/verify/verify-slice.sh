@@ -140,6 +140,16 @@ if [ -f "$OUT/plate_1.gcode" ]; then
     gate_allows SUPPORT_RESULT "$s" || hard=1
 fi
 
+# Piece labels: only when the slice asked for them (slice.sh --label-pieces records the map in
+# slice_meta.json). Read back from the final G-code, after every hook: each piece named, every
+# model move under its own piece's label, and every block skippable by the firmware's own rule.
+if [ -f "$OUT/slice_meta.json" ] && [ -f "$OUT/plate_1.gcode" ] && python3 -c 'import json, sys
+sys.exit(0 if json.load(open(sys.argv[1])).get("object_labels") else 1)' "$OUT/slice_meta.json" 2>/dev/null; then
+    ol=$(python3 "$HERE/object_labels_check.py" "$OUT/plate_1.gcode" \
+        --map "$OUT/plate_objects.json" --project "$OUT/plate_objects.3mf" 2>&1)
+    echo "object labels:"; echo "$ol" | sed 's/^/  /'
+    gate_allows OBJECT_LABELS_RESULT "$ol" || hard=1
+fi
 res=$([ "$hard" -eq 0 ] && echo PASS || echo FAIL)
 echo "$res" > "$OUT/verify_slice.txt"
 if [ "$hard" -ne 0 ]; then

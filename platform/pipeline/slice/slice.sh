@@ -20,6 +20,9 @@
 #   --filament <name>         material profile (default: Prusament PLA @COREONE HF0.4, or $FIL)
 #   --spec <path>             spec.yaml or part dir; records support/orientation policy
 #   --post <script>           post-slice gcode hook, repeatable; runs before final hash/verification
+#   --label-pieces            one slicer object per detached piece, so the printer's Cancel Object
+#                             menu can skip ONE failed piece by name (see object_plate.py). Not
+#                             with --colour or --rotate-*. verify-slice then runs the labels gate.
 #   --set key=value           arbitrary config override, PrusaSlicer .ini key (repeatable)
 set -euo pipefail
 HERE=$(dirname "$(readlink -f "$0")")
@@ -42,7 +45,7 @@ PS=${PRUSA_SLICER:-prusa-slicer}
 MACHINE_SEL="Prusa CORE One HF0.4 nozzle"
 PROCESS_SEL="0.20mm SPEED @COREONE HF0.4"
 FIL_SEL="${FIL:-Prusament PLA @COREONE HF0.4}"
-OVR=(); ROTX=0; ROTY=0; ROTZ=0; OUT=""; STLS=(); POSTS=(); SPEC=""; SUPPORT_REQUESTED=0
+OVR=(); ROTX=0; ROTY=0; ROTZ=0; OUT=""; STLS=(); POSTS=(); SPEC=""; SUPPORT_REQUESTED=0; LABEL=0
 
 # REMOVAL-FRIENDLY SUPPORT INTERFACE, applied by every --support flag below.
 #
@@ -98,6 +101,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --process)             shift; PROCESS_SEL="$1";; --machine) shift; MACHINE_SEL="$1";; --filament) shift; FIL_SEL="$1";;
   --spec)                shift; SPEC="$1";;
   --post)                shift; POSTS+=("$1");;
+  --label-pieces)        LABEL=1;;
   --set)                 shift; OVR+=("$1");;
   --colour)              shift; COLOURS+=("$1");;
   --colour-names)        shift; COLOUR_NAMES="$1";;
@@ -113,7 +117,7 @@ python3 "$HERE/../plate_scope.py" check "$OUT" || exit 18
 rm -f "$OUT/plate_1.gcode" "$OUT/plate.3mf" "$OUT/slice_exit.txt" \
       "$OUT/verify_slice.txt" "$OUT/handoff.txt" "$OUT/qualification_manifest.json" \
       "$OUT/gcode_manifest.json" "$OUT/slice_meta.json" "$OUT/plate_geom.txt" \
-      "$OUT/supports.png"
+      "$OUT/supports.png" "$OUT/plate_objects.3mf" "$OUT/plate_objects.json"
 SPEC_PATH=""
 if [ -n "$SPEC" ]; then
     [ -d "$SPEC" ] && SPEC="$SPEC/spec.yaml"
@@ -191,6 +195,34 @@ if [ ${#STLS[@]} -gt 1 ]; then
 fi
 
 THUMB_IN=("${SLICE_IN[@]}")
+
+# --label-pieces: the merged plate goes to the slicer as one NAMED OBJECT PER PIECE. One merged STL
+# is one object, so the G-code carries a single M486 label and the printer can only cancel
+# everything: on 2026-11-27 a six-piece plate lost its three small standing pieces at 2 mm of 30,
+# the printer kept extruding where they had stood, and three sound pieces went in the bin with
+# them. Measured on 2.9.6: a 3MF with several objects IS sliced as one plate (no --merge, which
+# segfaults), and the vendor profiles' `gcode_label_objects = firmware` then labels each piece.
+# Same plate, not the same file: on that six-piece plate the object slice differed from the merged
+# one by 0.03 g in 100.85 g and 46 s in 4 h 21 min, with the same extrusion bounds to 0.01 mm.
+# A 3MF is not centred by the slicer, hence --center below (as for a colour plate). The labels are
+# the slicer's except at layer changes, where hooks/object-labels-layer-change.py moves the switch
+# ahead of the travel; verify/object_labels_check.py then proves each piece can be skipped.
+LABELS_MAP=""
+if [ "$LABEL" = 1 ]; then
+    [ ${#COLOURS[@]} -eq 0 ] || { echo "--label-pieces cannot be combined with --colour (a colour plate is one object with modifier regions)" >&2; exit 2; }
+    { [ "$ROTX" = 0 ] && [ "$ROTY" = 0 ] && [ "$ROTZ" = 0 ]; } || {
+        echo "--label-pieces cannot be combined with --rotate-*: the slicer would turn each piece about itself; export the plate already turned" >&2; exit 2; }
+    python3 "$HERE/object_plate.py" build --out "$OUT/plate_objects.3mf" --map "$OUT/plate_objects.json" \
+        --plate-dir "$OUT" "${SLICE_IN[0]}" || exit 1
+    if [ -f "$OUT/plate_objects.json" ]; then            # absent: one piece, nothing to cancel separately
+        "$PS" --printer-profile "$MACHINE_SEL" --print-profile "$PROCESS_SEL" \
+            --material-profile "$FIL_SEL" --save "$OUT/.printer.ini" >/dev/null 2>&1 || :
+        _centre=$(python3 "$HERE/colour_plate.py" centre --config "$OUT/.printer.ini") || exit 2
+        SLICE_IN=("$OUT/plate_objects.3mf")
+        LABELS_MAP="$OUT/plate_objects.json"
+        POSTS=("$HERE/hooks/object-labels-layer-change.py" ${POSTS[@]+"${POSTS[@]}"})   # before any other hook reads the labels
+    fi
+fi
 if [ ${#COLOURS[@]} -gt 0 ]; then
     python3 "$HERE/colour_plate.py" build --out "$OUT/colour_plate.3mf" --base "${STLS[0]}" \
         "${_regs[@]}" || exit 1
@@ -205,7 +237,7 @@ echo "machine:  $MACHINE_SEL"
 echo "process:  $PROCESS_SEL$([ ${#OVR[@]} -gt 0 ] && echo "  + overrides: ${OVR[*]}")"
 echo "filament: $FIL_SEL"
 ARGS=(--printer-profile "$MACHINE_SEL" --print-profile "$PROCESS_SEL" --material-profile "$FIL_SEL" --load "$OVR_INI")
-[ ${#COLOURS[@]} -gt 0 ] && ARGS+=(--center "$_centre")
+{ [ ${#COLOURS[@]} -gt 0 ] || [ -n "$LABELS_MAP" ]; } && ARGS+=(--center "$_centre")
 [ "$ROTX" != 0 ] && ARGS+=(--rotate-x "$ROTX")
 [ "$ROTY" != 0 ] && ARGS+=(--rotate-y "$ROTY")
 [ "$ROTZ" != 0 ] && ARGS+=(--rotate "$ROTZ")
@@ -289,6 +321,7 @@ _META=(write --meta "$OUT/slice_meta.json" --gcode "$OUT/plate_1.gcode"
 for _kv in "${OVR[@]}"; do _META+=(--override "$_kv"); done
 for _hook in "${POSTS[@]}"; do _META+=(--post-hook "$_hook"); done
 for _c in "${COLOURS[@]}"; do _META+=(--colour-region "$_c"); done
+[ -n "$LABELS_MAP" ] && _META+=(--object-labels "$LABELS_MAP")
 python3 "$HERE/slice_identity.py" "${_META[@]}" || exit 1
 
 # Geometry identity is recorded only after the final gcode exists. handoff.sh re-hashes these

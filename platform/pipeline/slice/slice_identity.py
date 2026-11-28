@@ -72,7 +72,8 @@ def _real_executable(value: str) -> str:
 def build_metadata(*, gcode: str, project: str, overrides_path: str, slicer: str,
                    machine: str, process: str, filament: str, rotation: dict,
                    support_requested: bool, spec: str | None, overrides: list[str],
-                   post_hooks: list[str], colour_regions: list[str] = ()) -> dict:
+                   post_hooks: list[str], colour_regions: list[str] = (),
+                   object_labels: str | None = None) -> dict:
     # G-code and its effective overrides are the shipped-process identity. The 3MF remains a
     # review convenience: slice.sh has always allowed its parallel export to fail while keeping a
     # valid G-code, and handoff.sh separately requires it before presentation.
@@ -99,6 +100,17 @@ def build_metadata(*, gcode: str, project: str, overrides_path: str, slicer: str
             raise ValueError(f"bad colour region: {item}")
         regions.append({"path": os.path.realpath(path), "filament": int(filament),
                         "sha256": sha256_file(path)})
+    # Piece labels (slice.sh --label-pieces): the map names the objects the G-code must carry, so
+    # it is bound by bytes like a hook. verify-slice.sh runs the labels gate when this key is set;
+    # None means the plate was sliced as one object and no piece can be cancelled by itself.
+    labels = None
+    if object_labels:
+        if not os.path.isfile(object_labels):
+            raise ValueError(f"missing object label map: {object_labels}")
+        with open(object_labels, encoding="utf-8") as stream:
+            names = [piece["name"] for piece in json.load(stream)["pieces"]]
+        labels = {"map": os.path.realpath(object_labels), "sha256": sha256_file(object_labels),
+                  "pieces": names}
     return {
         "schema": SCHEMA,
         "slicer": {"executable": _real_executable(slicer),
@@ -110,6 +122,7 @@ def build_metadata(*, gcode: str, project: str, overrides_path: str, slicer: str
         "overrides": list(overrides),
         "post_hooks": hooks,
         "colour_regions": regions,
+        "object_labels": labels,
         "artifacts": {
             "gcode_sha256": sha256_file(gcode),
             "project_3mf_sha256": sha256_file(project) if os.path.isfile(project) else None,
@@ -205,6 +218,21 @@ def evaluate(data: object, *, gcode: str, project: str, overrides_path: str) -> 
             if not isinstance(region.get("filament"), int) or region["filament"] < 2:
                 errors.append(f"colour_regions[{index}].filament must be 2 or more")
 
+    labels = data.get("object_labels")              # absent in metadata written before 2026-11-27
+    if labels is not None:
+        names = labels.get("pieces") if isinstance(labels, dict) else None
+        if not isinstance(labels, dict) or not isinstance(labels.get("map"), str):
+            errors.append("object_labels must be a mapping with a map path")
+        elif not isinstance(labels.get("sha256"), str) or not _SHA256.fullmatch(labels["sha256"]):
+            errors.append("object_labels.sha256 is invalid")
+        elif not os.path.isfile(labels["map"]):
+            errors.append(f"object label map is missing: {labels['map']}")
+        elif labels["sha256"] != sha256_file(labels["map"]):
+            errors.append(f"object label map changed after slice metadata was written: {labels['map']}")
+        if isinstance(labels, dict) and (not isinstance(names, list) or len(names) < 2
+                                         or not all(isinstance(n, str) and n for n in names)):
+            errors.append("object_labels.pieces must name two or more pieces")
+
     artifacts = data.get("artifacts")
     if not isinstance(artifacts, dict):
         errors.append("artifacts must be a mapping")
@@ -282,6 +310,7 @@ def _parser() -> argparse.ArgumentParser:
     write.add_argument("--override", action="append", default=[])
     write.add_argument("--post-hook", action="append", default=[])
     write.add_argument("--colour-region", action="append", default=[])
+    write.add_argument("--object-labels")
     return parser
 
 
@@ -296,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
                 rotation={"x": args.rotate_x, "y": args.rotate_y, "z": args.rotate_z},
                 support_requested=args.support_requested, spec=args.spec,
                 overrides=args.override, post_hooks=args.post_hook,
-                colour_regions=args.colour_region)
+                colour_regions=args.colour_region, object_labels=args.object_labels)
         except (OSError, ValueError) as exc:
             print(f"SLICE_IDENTITY_RESULT: FAIL — {exc}", file=sys.stderr)
             return 1

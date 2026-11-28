@@ -71,6 +71,10 @@ MESH_RESULT | PASS | - | - | 17 | none | platform/pipeline/verify/mesh_check.py 
 POSTPROCESS_RESULT | PASS | - | - | 17 | none | platform/pipeline/slice/postprocess.py | -
 SLICE_IDENTITY_RESULT | PASS | - | - | 17 | none | platform/pipeline/slice/slice_identity.py | slice_identity.py <meta...>
 SUPPORT_RESULT | PASS | - | - | 17 | none | platform/pipeline/verify/support_check.py | support_check.py <gcode> --meta <slice_meta.json>
+# Runs only for a plate sliced with --label-pieces (slice_meta.json object_labels). Bare, it checks
+# the labels' own consistency; --map adds "these are the plate's pieces" and --project "each label
+# is on its own piece". Without both a label on the wrong piece passes, so the flags are the gate.
+OBJECT_LABELS_RESULT | PASS | - | - | 17 | none | platform/pipeline/verify/object_labels_check.py | object_labels_check.py <gcode> --map <plate_objects.json> --project <plate_objects.3mf>
 
 # --- repo-wide reporters. These block their own caller, not a plate ------------------------------
 SPEC_SOURCE_RESULT | PASS | - | - | - | none | platform/pipeline/verify/spec_source_check.py | -
