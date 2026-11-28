@@ -188,6 +188,26 @@ class TooDeepToExpand(unittest.TestCase):
         self.assertEqual([f[2] for f in findings], ["R2"])           # the real dead gate after it is still found
         self.assertEqual(dead_gate_check.TOO_DEEP, [("deep.py", 6)])
 
+    def test_an_expression_too_large_to_expand_is_left_unjudged_not_a_runaway(self):
+        """Depth does not bound the work: every use of a single-assignment local is substituted again.
+        A generator whose locals fed each other through two small helpers made this check run past ten
+        minutes and 10 GB (2026-11-27), so the whole suite had not finished since 2026-11-19. The
+        comparison is left unjudged and counted; the dead gate after it is still found."""
+        import time
+        import dead_gate_check
+        source = ("def box(x, X, y, Y):\n    return make(X - x, Y - y, x, y, X + x, Y + y)\n\n"
+                  "def fit(a, limit):\n    s0 = box(a, a + 1, a, a + 2)\n"
+                  + "".join("    s%d = box(s%d, s%d, s%d, s%d)\n" % (i, i - 1, i - 1, i - 1, i - 1) for i in range(1, 7))
+                  + "    if s6.Volume() > limit:\n        raise RuntimeError('too big')\n"
+                  + "    r_at = 3.0 + limit\n    reach = 3.0 + limit\n"
+                  + "    if reach < r_at - 0.5:\n        raise RuntimeError('dead')\n")
+        del dead_gate_check.TOO_DEEP[:]
+        began = time.monotonic()
+        findings = check_source(source, "wide.py")
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual([f[2] for f in findings], ["R2"])
+        self.assertEqual(dead_gate_check.TOO_DEEP, [("wide.py", 12)])
+
 
 class RealCorpus(unittest.TestCase):
     def test_it_runs_over_this_repo_and_reports_a_line_for_every_finding(self):

@@ -52,6 +52,19 @@ MAX_INLINE_DEPTH = 6
 # recursion limit in lighthouse-cap.py, and from 2026-11-06 to 2026-11-11 that one file crashed the
 # whole check: no generator was being checked for dead gates at all.
 TOO_DEEP = []
+# ... or too LARGE. Depth alone does not bound the work: every use of a single-assignment local is
+# substituted again, so a function whose locals feed each other through small helpers (`box(...)`,
+# `handed(...)`) expands to breadth ** depth. One such function in a generator made this check run
+# for over ten minutes and take 10 GB before it was killed (2026-11-27; the file had been in the
+# tree since 2026-11-19, so the suite had not finished for eight days). The budget is the source
+# text substituted while expanding ONE expression; past it the comparison is left unjudged and
+# counted with the too-deep ones. Every real finding so far expands to a few hundred characters.
+MAX_EXPANSION = 200000
+_spent = [0]
+
+
+class _TooLarge(RecursionError):
+    """Raised by _expand; a RecursionError so the too-deep handling covers it."""
 _PRUNE = {".git", "__pycache__", "build", ".venv", ".venv-ai", "node_modules", "releases", "vendor"}
 
 
@@ -161,12 +174,20 @@ def _expand(node, env, funcs, depth=0, consts=None):
     """Rewrite `node` with single-assignment locals and single-return calls substituted in."""
     if depth >= MAX_INLINE_DEPTH:
         return node
+    if depth == 0:
+        _spent[0] = 0
     expander = _Expander(env, funcs, depth, consts if consts is not None else {})
     return expander.visit(ast.fix_missing_locations(_copy(node)))
 
 
 def _copy(node):
-    return ast.parse(ast.unparse(node), mode="eval").body if not isinstance(node, ast.Module) else node
+    if isinstance(node, ast.Module):
+        return node
+    text = ast.unparse(node)
+    _spent[0] += len(text)
+    if _spent[0] > MAX_EXPANSION:
+        raise _TooLarge("expansion past %d characters" % MAX_EXPANSION)
+    return ast.parse(text, mode="eval").body
 
 
 def _canon(node):
@@ -404,7 +425,10 @@ def check_source(source, path="<source>"):
         params = _param_names(fn)
         _walk_block(fn.body, dict(consts), funcs, consts, params, path, findings,
                     _rebound_in(fn))
-        _check_selector_negation(fn, _block_env_snapshot(fn, consts), funcs, consts, path, findings)
+        try:
+            _check_selector_negation(fn, _block_env_snapshot(fn, consts), funcs, consts, path, findings)
+        except RecursionError:
+            TOO_DEEP.append((path, getattr(fn, "lineno", 0)))
     return findings
 
 
@@ -518,7 +542,7 @@ def main(argv):
             findings.extend(check_source(stream.read(), os.path.relpath(path, root)))
     print("dead gates: %d generator source(s) scanned" % len(sources))
     if TOO_DEEP:
-        print("  %d comparison(s) too deep to expand were left unjudged: %s" % (
+        print("  %d comparison(s) too deep or too large to expand were left unjudged: %s" % (
             len(TOO_DEEP), ", ".join("%s:%d" % row for row in TOO_DEEP[:6]) + (" ..." if len(TOO_DEEP) > 6 else "")))
     if not findings:
         print("  no assertion reduces to a constant")
