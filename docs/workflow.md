@@ -370,7 +370,14 @@ open and inspect them. Builds land in `build/<name>/`:
 | Verdict + report | `build/<name>/verify_slice.txt` · `verify_report.txt` | machine PASS/FAIL + mesh/slicer/post-hook/gcode/support checks and CAD/spec-truth/fit-core report. |
 
 Rule: **the handoff is presenting these files, not summarizing them.** Approval happens after you've had
-the paths in hand; nothing is **uploaded or** started until then. Print orientation is set with `slice.sh --rotate-x/-y/-z`
+the paths in hand; nothing is **uploaded or** started until then. **Always write each file's exact
+location in visible text and verify the file exists at that path before telling the operator where
+it is.** Never hide a folder path inside a Markdown link target (`[supports.png](build/...)`):
+terminal/TUI link rendering hides the URL target, so if `parts/<part>/docs/` was mentioned for a
+diagram, the operator looks in `parts/<part>/docs/` for `supports.png` where it does not exist. Keep
+build-plate paths (`build/<name>/supports.png`, `plate.3mf`, `plate_1.gcode`, `handoff.txt`) clearly
+identified in visible text alongside part-folder paths (`parts/<part>/preview/`, `parts/<part>/docs/`).
+Print orientation is set with `slice.sh --rotate-x/-y/-z`
 (PrusaSlicer takes these natively — the old baked-in `…-print.stl` workaround was for OrcaSlicer, which
 segfaulted on `--rotate-x`); note any non-flat orientation in the handoff so it isn't a surprise.
 

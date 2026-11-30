@@ -255,7 +255,7 @@ def inspect(target):
         cite('handoff.txt', 'local bindings checked; B-rep verdicts: ' + (', '.join(verdicts) or 'not recorded'))
         cite('qualification_manifest.json', 'machine identity only; matches adjacent G-code and project')
         cite('plate-inventory.json', 'requested IDs and quantities match identified 3MF bodies with model extrusion; current input/report hashes match the handoff')
-        notes = ['Present the exact review artifacts and stop. Approval is theirs; never infer APPROVED=1 from this report.']
+        notes = ['Present the exact review artifacts with their visible disk paths (verify each file exists at the stated build/ or parts/ location; do not hide folder paths inside Markdown link targets) and stop. Approval is theirs; never infer APPROVED=1 from this report.']
         if 'DEBT' in verdicts:
             notes.insert(0, 'Disclose the declared measurement debt; a digital check is not a physical result.')
         return choose('review_handoff', 'AWAITING HUMAN APPROVAL', True, *notes)

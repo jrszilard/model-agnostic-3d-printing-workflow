@@ -85,6 +85,14 @@ internal section/drawing. Quote part count, material, orientation, time and gram
 decision: no brim by default, or its necessary exception and settings. A summary without paths is
 not a handoff.
 
+**State exact, visible disk paths and verify each file exists where you say it is.** Never hide a
+file's directory inside a Markdown link target (`[supports.png](build/...)`): terminal and TUI
+renderers strip the link URL and show only the label, which misleads the human into looking for
+build-folder files (`build/<category>/<part>/<plate>/supports.png`, `plate.3mf`, `plate_1.gcode`,
+`handoff.txt`) inside `parts/<category>/<part>/docs/` or `preview/`. Write the exact path visibly in
+text (keeping `build/...` plate artifacts distinct from `parts/...` previews/docs) and confirm every
+file exists at that exact path before presenting the handoff.
+
 ## Software changes
 
 Run `pipeline/test.sh` before committing pipeline changes. Preserve fail-closed defaults, exercise
