@@ -219,7 +219,7 @@ def compare(p):
                 project[label] += 1
         r["project_counts"] = dict(project)
         r["read_project"] = True
-        paths, stats = witnesses(meshes, p / GCODE, placement)
+        paths, stats = witnesses(meshes, p / GCODE, placement, p / PROJECT)
         r["deposition"] = stats
         r["read_paths"] = True
         for row, proof in zip(r["instances"], paths, strict=True):

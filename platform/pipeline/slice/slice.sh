@@ -20,6 +20,8 @@
 #   --filament <name>         material profile (default: Prusament PLA @COREONE HF0.4, or $FIL)
 #   --spec <path>             spec.yaml or part dir; records support/orientation policy
 #   --post <script>           post-slice gcode hook, repeatable; runs before final hash/verification
+#   --layer-band lo:hi:height  local Z range (mm) on one upright STL, default height elsewhere;
+#                             not compatible with organic supports on PrusaSlicer 2.9.
 #   --label-pieces            one slicer object per detached piece, so the printer's Cancel Object
 #                             menu can skip ONE failed piece by name (see object_plate.py). Not
 #                             with --colour or --rotate-*. verify-slice then runs the labels gate.
@@ -45,7 +47,7 @@ PS=${PRUSA_SLICER:-prusa-slicer}
 MACHINE_SEL="Prusa CORE One HF0.4 nozzle"
 PROCESS_SEL="0.20mm SPEED @COREONE HF0.4"
 FIL_SEL="${FIL:-Prusament PLA @COREONE HF0.4}"
-OVR=(); ROTX=0; ROTY=0; ROTZ=0; OUT=""; STLS=(); POSTS=(); SPEC=""; SUPPORT_REQUESTED=0; LABEL=0
+OVR=(); ROTX=0; ROTY=0; ROTZ=0; OUT=""; STLS=(); POSTS=(); SPEC=""; SUPPORT_REQUESTED=0; LABEL=0; BAND=""
 
 # REMOVAL-FRIENDLY SUPPORT INTERFACE, applied by every --support flag below.
 #
@@ -105,6 +107,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --set)                 shift; OVR+=("$1");;
   --colour)              shift; COLOURS+=("$1");;
   --colour-names)        shift; COLOUR_NAMES="$1";;
+  --layer-band)          shift; BAND="${1:?expected lo:hi:height}";;
   -*)                    echo "unknown option: $1" >&2; exit 2;;
   *)                     if [ -z "$OUT" ]; then OUT="$1"; else STLS+=("$1"); fi;;
 esac; shift; done
@@ -208,6 +211,19 @@ THUMB_IN=("${SLICE_IN[@]}")
 # the slicer's except at layer changes, where hooks/object-labels-layer-change.py moves the switch
 # ahead of the travel; verify/object_labels_check.py then proves each piece can be skipped.
 LABELS_MAP=""
+if [ -n "$BAND" ]; then
+    if [[ ${#STLS[@]} != 1 || ${STLS[0]} != *.stl || $LABEL != 0 || ${#COLOURS[@]} != 0 || $ROTX != 0 || $ROTY != 0 || $ROTZ != 0 ]]; then
+        echo '--layer-band requires one upright STL without colours, rotations or piece labels' >&2; exit 2
+    fi
+    # Use the slicer's own mesh conversion. Only add a height range to the fresh project;
+    # stamp/thumbnail/catalog the actual source STL, not the config-bearing archive.
+    rm -f "$OUT/layer-band.3mf"
+    "$PS" --export-3mf --output "$OUT/layer-band.3mf" "${STLS[0]}"
+    python3 "$HERE/layer_band.py" "$OUT/layer-band.3mf" "$BAND"
+    "$PS" --printer-profile "$MACHINE_SEL" --print-profile "$PROCESS_SEL" --material-profile "$FIL_SEL" --save "$OUT/.printer.ini" >/dev/null
+    _centre=$(python3 "$HERE/colour_plate.py" centre --config "$OUT/.printer.ini")
+    SLICE_IN=("$OUT/layer-band.3mf")
+fi
 if [ "$LABEL" = 1 ]; then
     [ ${#COLOURS[@]} -eq 0 ] || { echo "--label-pieces cannot be combined with --colour (a colour plate is one object with modifier regions)" >&2; exit 2; }
     { [ "$ROTX" = 0 ] && [ "$ROTY" = 0 ] && [ "$ROTZ" = 0 ]; } || {
@@ -237,7 +253,7 @@ echo "machine:  $MACHINE_SEL"
 echo "process:  $PROCESS_SEL$([ ${#OVR[@]} -gt 0 ] && echo "  + overrides: ${OVR[*]}")"
 echo "filament: $FIL_SEL"
 ARGS=(--printer-profile "$MACHINE_SEL" --print-profile "$PROCESS_SEL" --material-profile "$FIL_SEL" --load "$OVR_INI")
-{ [ ${#COLOURS[@]} -gt 0 ] || [ -n "$LABELS_MAP" ]; } && ARGS+=(--center "$_centre")
+{ [ ${#COLOURS[@]} -gt 0 ] || [ -n "$LABELS_MAP" ] || [ -n "$BAND" ]; } && ARGS+=(--center "$_centre")
 [ "$ROTX" != 0 ] && ARGS+=(--rotate-x "$ROTX")
 [ "$ROTY" != 0 ] && ARGS+=(--rotate-y "$ROTY")
 [ "$ROTZ" != 0 ] && ARGS+=(--rotate "$ROTZ")

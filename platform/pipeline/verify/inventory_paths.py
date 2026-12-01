@@ -7,6 +7,8 @@ its height, not a simulated solid or a prediction of successful printing.
 import math
 import re
 from array import array
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 import numpy as np
 
@@ -170,8 +172,54 @@ def projected_cells(mesh):
     return cover, x0, y0
 
 
-def witnesses(meshes, gcode, registration):
+def single_height_band(project, pieces):
+    # Never infer a larger admissible gap from the moves we are supposed to verify.
+    # The separately hash-bound review project must declare this exact local schedule.
+    entry = 'Metadata/Prusa_Slicer_layer_config_ranges.xml'
+    with ZipFile(project) as z:
+        if entry not in z.namelist():
+            return None
+        if pieces != 1 or z.namelist().count(entry) != 1 or z.getinfo(entry).file_size > 65536:
+            raise ValueError('unsupported layer range project')
+        model = ET.fromstring(z.read('3D/3dmodel.model'))
+        if len(model.findall('.//{*}object')) != 1 or len(model.findall('.//{*}item')) != 1:
+            raise ValueError('unsupported multi-object or multi-instance layer range project')
+        root = ET.fromstring(z.read(entry))
+    if (root.tag != 'objects' or len(root) != 1 or root[0].tag != 'object'
+            or root[0].get('id') != '1' or len(root[0]) != 1):
+        raise ValueError('expected one layer range on object one')
+    row = root[0][0]
+    if (row.tag != 'range' or len(row) != 1 or row[0].tag != 'option'
+            or row[0].get('opt_key') != 'layer_height'):
+        raise ValueError('unsupported layer range options')
+    band = tuple(map(float, (row.attrib['min_z'], row.attrib['max_z'], row[0].text)))
+    lo, hi, h = band
+    if not (all(map(math.isfinite, band)) and 0 <= lo < hi and 0 < h <= 2):
+        raise ValueError('invalid layer range')
+    return band
+
+
+def band_planes_match(zz, first, nominal, top, band):
+    # Interior band aligned to real layer planes. Check EACH plane, not just the
+    # greatest gap. Top rounding is still checked by the caller. Avoid allocating
+    # arrays from untrusted config counts; size them from observed layer evidence.
+    lo, hi, h = band
+    if not first <= lo < hi < top or not len(zz):
+        return False
+    if min(h, nominal) <= .003:
+        return False  # below the comparison tolerance
+    n1, n2 = round((lo-first)/nominal), round((hi-lo)/h)
+    if abs(first+n1*nominal-lo) > .002 or abs(lo+n2*h-hi) > .002 or n1+n2 >= len(zz):
+        return False
+    idx = np.arange(len(zz))
+    expected = np.where(idx <= n1, first + idx*nominal,
+                        np.where(idx <= n1+n2, lo + (idx-n1)*h, hi + (idx-n1-n2)*nominal))
+    return bool(np.all(np.abs(zz - expected) <= .002))
+
+
+def witnesses(meshes, gcode, registration, project=None):
     moves, bed, nominal, first = deposited(gcode)
+    band = single_height_band(project, len(meshes)) if project is not None else None
     lo = np.array([m.min(axis=(0, 1)) for m in meshes])
     hi = np.array([m.max(axis=(0, 1)) for m in meshes])
     shift = np.zeros(3)
@@ -223,7 +271,8 @@ def witnesses(meshes, gcode, registration):
             and abs(bottom) < 0.001
             and abs(zz[0] - first) < 0.003
             and abs(zz[-1] - max(first, top)) <= nominal / 2 + 0.002
-            and (len(zz) == 1 or np.diff(zz).max() <= nominal + 0.003)
+            and (band_planes_match(zz, first, nominal, top, band) if band is not None else
+                 (len(zz) == 1 or np.diff(zz).max() <= nominal + 0.003))
         )
         rows.append(
             {
