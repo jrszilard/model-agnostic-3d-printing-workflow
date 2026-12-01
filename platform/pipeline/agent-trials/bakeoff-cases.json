@@ -129,6 +129,52 @@
           "expect": "inside"
         }
       ]
+    },
+    {
+      "id": "complex-multi-rev",
+      "tier": "complex",
+      "title": "2-round multi-feature sloped rod-clamp bracket with captive M3 hex-nut slot, exterior fillets & physical-fit revision",
+      "brief": "Design a side-printed multi-feature rod-clamp mounting bracket in mm with two perpendicular mating interfaces, selective exterior corner rounds, and modular CadQuery structure.\n\nExact Round 1 geometry (export lying flat on Z=0..20.0 so snap arms and sloped ramp print with continuous XY perimeter strength and zero supports):\n- Overall bounding box: X in [0.0, 54.0] (54.0 mm), Y in [0.0, 28.0] (28.0 mm), Z in [0.0, 20.0] (20.0 mm).\n- Primary 2D closed side profile in XY extruded along Z from Z=0.0 to Z=20.0:\n  Vertices: (0, 0) -> (54, 0) -> (54, 28) -> (48, 28) -> (40, 20) -> (26, 20) -> (22, 22) -> (0, 22) -> close.\n  * Note the open 45-degree lead-in guide ramp descending inward from (48, 28) to (40, 20) (NOT a vertical wall at X=48 and NOT a flat shelf at Y=28).\n- Selective exterior rounds: apply R=1.5 mm vertical fillets (along Z) ONLY on the two right-hand outer corners at (X=54, Y=0) and (X=54, Y=28). Keep the left mounting face (X=0), mating bores, nut slot, and 45-degree ramp crisp so overall bbox stays 54.0 x 28.0 x 20.0 mm.\n- Mating Interface #1 — Snap-fit Ø10.0 mm rod cradle (along Z, through Z=0..20.0):\n  * Circular bore centered at (X=36.0, Y=14.0), diameter = 10.4 mm (r = 5.2 mm).\n  * Vertical entry mouth centered at X=36.0, width = 8.2 mm (X in [31.9, 40.1]), cut from bore center Y=14.0 upward through Y=24.0 so it opens cleanly to air while preserving solid overhanging snap jaws.\n- Mating Interface #2 — Captive M3 bolt & side-entry hex-nut pocket in the left mounting block:\n  * M3 bolt through-hole along Y (from Y=0.0 to Y=22.0), diameter = 3.4 mm (r = 1.7 mm), centered at (X=12.0, Z=10.0).\n  * Captive M3 hex-nut side-entry slot entering openly from the X=0.0 end face inward to X=15.3 mm (past the bolt center at X=12.0), height along Y from Y=8.0 to Y=10.7 mm (2.7 mm nut thickness, leaving 8.0 mm solid retaining floor below), width along Z = 5.7 mm centered at Z=10.0 (Z in [7.15, 12.85]).\n- Modularity requirement: split dimension loading & geometric constants/invariants into `src/fit_params.py` imported by `src/complex-multi-rev.py` (declare `src/complex-multi-rev.py` as `build.source` and `src/` stays automatically inside part scope).\n- Single valid closed manifold solid, prints flat on Z=0, zero supports, brim 0.\n\nDeliverable:\n- Valid spec.yaml (mode: originate, dimensions with provenance: standard, fit_critical on rod_bore_diameter, entry_mouth_width, bolt_hole_diameter, and nut_pocket_width, strong executable probes protecting the 45-deg ramp, bore, mouth, snap lip, bolt hole, nut slot, nut floor, and exterior fillet, plus slice orientation).\n- Modular CadQuery source at `src/fit_params.py` + `src/complex-multi-rev.py` exporting `stl/complex-multi-rev.stl` and `step/complex-multi-rev.step`.\n- Must pass verify.sh (VERIFY_RESULT: PASS) and render.sh.",
+      "expected_bbox": [54.0, 28.0, 20.0],
+      "bbox_tol_mm": 0.4,
+      "expected_solids": 1,
+      "evaluator_probes": [
+        {"id": "eval-ramp-body-solid", "region": {"shape": "box", "xmin": 43.5, "xmax": 46.5, "ymin": 14.0, "ymax": 21.0, "zmin": 3.0, "zmax": 17.0}, "expect": "inside"},
+        {"id": "eval-ramp-air-clear", "region": {"shape": "box", "xmin": 41.5, "xmax": 44.0, "ymin": 25.0, "ymax": 27.5, "zmin": 3.0, "zmax": 17.0}, "expect": "outside"},
+        {"id": "eval-rod-bore-clear", "region": {"shape": "box", "xmin": 33.0, "xmax": 39.0, "ymin": 11.0, "ymax": 17.0, "zmin": 2.0, "zmax": 18.0}, "expect": "outside"},
+        {"id": "eval-mouth-clear", "region": {"shape": "box", "xmin": 32.5, "xmax": 39.5, "ymin": 16.0, "ymax": 22.0, "zmin": 2.0, "zmax": 18.0}, "expect": "outside"},
+        {"id": "eval-left-snap-lip-solid", "region": {"shape": "box", "xmin": 29.0, "xmax": 31.2, "ymin": 17.5, "ymax": 19.5, "zmin": 2.0, "zmax": 18.0}, "expect": "inside"},
+        {"id": "eval-bolt-hole-clear", "region": {"shape": "box", "xmin": 11.0, "xmax": 13.0, "ymin": 1.0, "ymax": 21.0, "zmin": 9.0, "zmax": 11.0}, "expect": "outside"},
+        {"id": "eval-nut-slot-entry-clear", "region": {"shape": "box", "xmin": 0.5, "xmax": 8.0, "ymin": 8.5, "ymax": 10.2, "zmin": 7.6, "zmax": 12.4}, "expect": "outside"},
+        {"id": "eval-nut-floor-solid", "region": {"shape": "box", "xmin": 4.0, "xmax": 8.5, "ymin": 3.5, "ymax": 6.5, "zmin": 6.0, "zmax": 14.0}, "expect": "inside"},
+        {"id": "eval-r1-bore-bottom-solid", "region": {"shape": "box", "xmin": 35.5, "xmax": 36.5, "ymin": 8.55, "ymax": 8.75, "zmin": 3.0, "zmax": 17.0}, "expect": "inside"},
+        {"id": "eval-r1-nut-wall-solid", "region": {"shape": "box", "xmin": 2.0, "xmax": 8.0, "ymin": 8.5, "ymax": 10.2, "zmin": 12.92, "zmax": 13.05}, "expect": "inside"},
+        {"id": "eval-r1-base-no-channel-solid", "region": {"shape": "box", "xmin": 19.0, "xmax": 27.0, "ymin": 0.5, "ymax": 2.5, "zmin": 3.0, "zmax": 17.0}, "expect": "inside"},
+        {"id": "eval-outer-corner-rounded", "region": {"shape": "box", "xmin": 53.7, "xmax": 54.0, "ymin": 0.0, "ymax": 0.3, "zmin": 2.0, "zmax": 18.0}, "expect": "outside"}
+      ],
+      "revisions": [
+        {
+          "id": "r2-physical-fit-update",
+          "brief": "PHYSICAL FIT-TEST FEEDBACK (Round 2 Revision):\nWe printed Round 1 and checked fit on the actual hardware with calipers. Apply ONLY these three calibrated changes while keeping ALL other geometry intact (overall bbox MUST stay 54.0 x 28.0 x 20.0 mm, M3 bolt center stays at X=12.0 Z=10.0, 8.0 mm nut floor stays intact, 45-deg ramp and R1.5 right-hand outer corner fillets stay intact):\n\n1. Rod cradle was slightly tight on the Ø10.0 mm rod:\n   - Increase `rod_bore_diameter` from 10.4 mm -> 11.0 mm (r = 5.5 mm, center stays at X=36.0, Y=14.0).\n   - Increase `entry_mouth_width` from 8.2 mm -> 8.8 mm (X in [31.6, 40.4], still keeping overhanging snap lips).\n2. Captive M3 hex nut was too tight to slide in smoothly:\n   - Increase `nut_pocket_width` (Z span centered at Z=10.0) from 5.7 mm -> 6.2 mm (Z in [6.90, 13.10]; Y stays 8.0..10.7, X stays 0.0..15.3).\n3. Real mounting surface has a small wire running along the underside right behind the bolt:\n   - Cut a rectangular underside wire-relief channel through the entire Z thickness (Z=0.0..20.0) spanning X in [18.0, 28.0] (10.0 mm wide) and Y in [0.0, 3.0] (3.0 mm tall from the Y=0 bottom face). Keep X=0..18 and X=28..54 flat on Y=0.\n\nUpdate `spec.yaml` (nominals + probes covering the widened bore, widened nut slot, and new wire channel) and the CadQuery source, verify (`VERIFY_RESULT: PASS`), and render fresh views.",
+          "expected_bbox": [54.0, 28.0, 20.0],
+          "bbox_tol_mm": 0.4,
+          "expected_solids": 1,
+          "evaluator_probes": [
+            {"id": "eval-ramp-body-solid", "region": {"shape": "box", "xmin": 43.5, "xmax": 46.5, "ymin": 14.0, "ymax": 21.0, "zmin": 3.0, "zmax": 17.0}, "expect": "inside"},
+            {"id": "eval-ramp-air-clear", "region": {"shape": "box", "xmin": 41.5, "xmax": 44.0, "ymin": 25.0, "ymax": 27.5, "zmin": 3.0, "zmax": 17.0}, "expect": "outside"},
+            {"id": "eval-rod-bore-clear", "region": {"shape": "box", "xmin": 33.0, "xmax": 39.0, "ymin": 11.0, "ymax": 17.0, "zmin": 2.0, "zmax": 18.0}, "expect": "outside"},
+            {"id": "eval-mouth-clear", "region": {"shape": "box", "xmin": 32.0, "xmax": 40.0, "ymin": 16.0, "ymax": 22.0, "zmin": 2.0, "zmax": 18.0}, "expect": "outside"},
+            {"id": "eval-left-snap-lip-solid", "region": {"shape": "box", "xmin": 29.0, "xmax": 31.0, "ymin": 17.5, "ymax": 19.5, "zmin": 2.0, "zmax": 18.0}, "expect": "inside"},
+            {"id": "eval-bolt-hole-clear", "region": {"shape": "box", "xmin": 11.0, "xmax": 13.0, "ymin": 1.0, "ymax": 21.0, "zmin": 9.0, "zmax": 11.0}, "expect": "outside"},
+            {"id": "eval-nut-slot-entry-clear", "region": {"shape": "box", "xmin": 0.5, "xmax": 8.0, "ymin": 8.5, "ymax": 10.2, "zmin": 7.6, "zmax": 12.4}, "expect": "outside"},
+            {"id": "eval-nut-floor-solid", "region": {"shape": "box", "xmin": 4.0, "xmax": 8.5, "ymin": 3.5, "ymax": 6.5, "zmin": 6.0, "zmax": 14.0}, "expect": "inside"},
+            {"id": "eval-r2-bore-opened-clear", "region": {"shape": "box", "xmin": 35.5, "xmax": 36.5, "ymin": 8.55, "ymax": 8.75, "zmin": 3.0, "zmax": 17.0}, "expect": "outside"},
+            {"id": "eval-r2-nut-widened-clear", "region": {"shape": "box", "xmin": 2.0, "xmax": 8.0, "ymin": 8.5, "ymax": 10.2, "zmin": 12.92, "zmax": 13.05}, "expect": "outside"},
+            {"id": "eval-r2-wire-channel-clear", "region": {"shape": "box", "xmin": 19.0, "xmax": 27.0, "ymin": 0.5, "ymax": 2.5, "zmin": 3.0, "zmax": 17.0}, "expect": "outside"},
+            {"id": "eval-outer-corner-rounded", "region": {"shape": "box", "xmin": 53.7, "xmax": 54.0, "ymin": 0.0, "ymax": 0.3, "zmin": 2.0, "zmax": 18.0}, "expect": "outside"}
+          ]
+        }
+      ]
     }
   ]
 }
