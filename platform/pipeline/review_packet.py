@@ -277,8 +277,10 @@ def build_packet(
         "response_contract": {
             "verdict_values": ["READY_FOR_HUMAN", "REVISE", "ESCALATE"],
             "rule": (
-                "Cite exact face IDs (F01..), probe IDs, or exact verified disk paths for every finding. "
-                "Do not rubber-stamp; if a required view/supports plot is missing or unseen, mark ESCALATE/missing-evidence."
+                "Separate blocking geometry/print/safety defects (REVISE) from non-blocking probe or "
+                "spec-hardening suggestions (READY_FOR_HUMAN with ADVISORY notes). Cite exact face IDs "
+                "(F01..), probe IDs, or exact verified disk paths for every finding. Do not rubber-stamp; "
+                "if a required view/supports plot is missing or unseen, mark ESCALATE/missing-evidence."
             ),
         },
     }
@@ -521,8 +523,10 @@ def format_markdown(packet: dict[str, Any]) -> str:
     lines.append("")
     lines.append("## 9. Required Output Format")
     lines.append("- Return a concise structured review with verdict `READY_FOR_HUMAN`, `REVISE`, or `ESCALATE`.")
+    lines.append("- Use `REVISE` ONLY for blocking solid geometry, orientation/support, printability, spec-drift, or failed-gate defects.")
+    lines.append("- If the exported solid and orientation match the brief and gates pass, use `READY_FOR_HUMAN` and list any optional probe-tightening ideas as `ADVISORY` (do not trigger rework solely for probe polish).")
     lines.append("- For every finding, cite the exact face ID (`F01..`), probe ID, line number, or exact disk path.")
-    lines.append("- List each of the 5 rubric checks as `PASS`, `DEFECT`, or `UNVERIFIED` (if an image was not inspected).")
+    lines.append("- List each of the 5 rubric checks as `PASS`, `ADVISORY`, `DEFECT`, or `UNVERIFIED` (if an image was not inspected).")
     b = packet["budget_estimate"]
     lines.append("")
     lines.append(f"<!-- text_chars={b['text_chars']} approx_text_tokens={b['approx_text_tokens']} images={b['image_count_available']} -->")
