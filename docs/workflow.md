@@ -12,6 +12,13 @@ First try to answer from the actual artifacts. If “yesterday's second plate”
 
 ## The mental model: two loops
 - **Fast digital loop** (seconds–minutes, nearly free): design → preview → verify. Refine here freely.
+  Prefer the single-call wrapper **`platform/pipeline/iterate.sh <part-dir>`** (or in a consumer repo,
+  **`scripts/platform/iterate.sh <part-dir>`**) — it runs `build.sh -> verify.sh -> render.sh` in one
+  command, prints a `<40`-line numeric digest (`labelmap.json` + failed dims/probes) without loading
+  preview PNGs on every pass, locks `spec.yaml` (`--lock-spec`) against silent drift, and triggers a
+  2-strike `ESCALATE` circuit breaker before an execution loop thrashes. Before human print approval,
+  build a read-only audit bundle with **`platform/pipeline/review_packet.py <part-or-plate-dir> --markdown`**
+  (or **`scripts/platform/review-packet.sh`**).
 - **Slow physical loop** (hours, expensive): print → measure → check → refine → reprint.
 
 Two governing rules:

@@ -45,6 +45,17 @@ class InitConsumerTests(unittest.TestCase):
             self.assertEqual(data["action"], "review_project")
             self.assertTrue(data["stop"])
 
+            for wrapper in ("iterate.sh", "review-packet.sh"):
+                wpath = consumer / "scripts/platform" / wrapper
+                self.assertTrue(wpath.is_file(), f"missing wrapper {wrapper}")
+                help_out = subprocess.run(
+                    [str(wpath), "--help"],
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
+                self.assertIn("usage:", help_out.stdout.lower())
+
     def test_version_mismatch_fails_loudly_unless_allowed(self):
         with tempfile.TemporaryDirectory() as tmp:
             consumer = Path(tmp) / "my-parts"

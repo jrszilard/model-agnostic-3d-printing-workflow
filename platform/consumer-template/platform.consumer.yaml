@@ -12,6 +12,8 @@ entrypoints:
   producer: platform/pipeline/generate/build_provenance.py
   render: platform/pipeline/preview/render.sh
   verify: platform/pipeline/verify/verify.sh
+  iterate: platform/pipeline/iterate.sh
+  review_packet: platform/pipeline/review_packet.py
   verify_slice: platform/pipeline/verify/verify-slice.sh
   slice: platform/pipeline/slice/slice.sh
   handoff: platform/pipeline/handoff/handoff.sh

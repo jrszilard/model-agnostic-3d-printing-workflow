@@ -53,6 +53,8 @@ scripts/platform/prepare.sh
 scripts/platform/build.sh
 scripts/platform/render.sh
 scripts/platform/verify.sh
+scripts/platform/iterate.sh
+scripts/platform/review-packet.sh
 scripts/platform/slice.sh
 scripts/platform/verify-slice.sh
 scripts/platform/handoff.sh

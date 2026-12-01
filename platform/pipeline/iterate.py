@@ -421,7 +421,7 @@ def run_iterate(
         else:
             t0 = time.monotonic()
             proc = subprocess.run(
-                [str(build_cmd), str(src), str(part_dir)],
+                [str(build_cmd), str(src), str(part_dir / "stl")],
                 capture_output=True,
                 text=True,
             )
