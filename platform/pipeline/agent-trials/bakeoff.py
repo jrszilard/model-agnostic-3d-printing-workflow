@@ -60,7 +60,7 @@ PAYG_RATES_PER_M: dict[str, dict[str, float]] = {
     "claude-haiku-5-5": {"input": 0.10, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125},
 }
 
-DEFAULT_ARMS = ("control-frontier", "sandwich-workhorse", "sandwich-flash")
+DEFAULT_ARMS = ("control-frontier", "sandwich-workhorse", "sandwich-flash", "workhorse-plus-review")
 
 
 def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
@@ -460,6 +460,22 @@ def prompt_stateless_review(packet_path: Path, case: dict[str, Any]) -> str:
     )
 
 
+def prompt_workhorse_direct(case: dict[str, Any], part_dir: Path) -> str:
+    cid = case["id"]
+    return (
+        f"You are authoring a CAD part in `{part_dir}`.\n\n"
+        f"## Brief\n{case['brief']}\n\n"
+        f"## Spec Contract\n{spec_schema_hint()}\n"
+        f"## Instructions\n"
+        f"1. Write `{part_dir / 'spec.yaml'}` (including strong executable `probes:` guarding all holes, slots, walls, and sloped features) "
+        f"and `{part_dir / 'src' / (cid + '.py')}` (matching `{REPO_ROOT / 'examples/cable-clip/src/cable-clip.py'}` export pattern).\n"
+        f"2. Run the single-call digital loop:\n"
+        f"   `python3 {PIPELINE / 'iterate.py'} {part_dir}`\n"
+        f"3. Iterate using the compact numeric digest (`failed_probes`, `failed_dims`, `labelmap` faces) until `ITERATE_RESULT: PASS`.\n"
+        f"4. Stop as soon as `ITERATE_RESULT: PASS`. Be concise."
+    )
+
+
 def combine_stage_metrics(stages: list[dict[str, Any]]) -> dict[str, Any]:
     out = {
         "turns": 0,
@@ -555,6 +571,54 @@ def run_bakeoff(
                 iter_rep, iter_rc = iterate.run_iterate(part_dir, no_build=True, no_render=True)
                 review_verdict = "N/A"
                 escalated = False
+            elif arm == "workhorse-plus-review":
+                part_dir = init_disposable_workspace(ws, cid)
+                print(f"    [Stage 1+2: Workhorse Full] {workhorse_model}", flush=True)
+                s_wh = run_pi_stage(
+                    cwd=ws,
+                    session_dir=arm_root / "sessions" / "workhorse",
+                    model_spec=workhorse_model,
+                    prompt=prompt_workhorse_direct(case, part_dir),
+                    timeout_s=timeout_s,
+                )
+                stages["workhorse"] = s_wh
+                stl_exists = (part_dir / "stl" / f"{cid}.stl").is_file()
+                iter_rep, iter_rc = iterate.run_iterate(
+                    part_dir,
+                    no_build=stl_exists,
+                    no_render=stl_exists and any((part_dir / "preview").glob("*_labelled.png")),
+                )
+                escalated = False
+                if iter_rc != 0:
+                    escalated = True
+                    print(f"    [Escalation -> Frontier] {frontier_model} (rc={iter_rc}, res={iter_rep['result']})", flush=True)
+                    s_esc = run_pi_stage(
+                        cwd=ws,
+                        session_dir=arm_root / "sessions" / "escalate",
+                        model_spec=frontier_model,
+                        prompt=prompt_escalation(case, part_dir, iterate.format_text(iter_rep)),
+                        timeout_s=timeout_s,
+                    )
+                    stages["escalate"] = s_esc
+                    iter_rep, iter_rc = iterate.run_iterate(part_dir, no_build=True, no_render=True)
+                pkt = review_packet.build_packet(part_dir)
+                pkt_path = arm_root / "review_packet.md"
+                pkt_path.write_text(review_packet.format_markdown(pkt), encoding="utf-8")
+                print(
+                    f"    [Stage 3: Stateless Review] {frontier_model} (~{pkt['budget_estimate']['approx_text_tokens']} text tok, "
+                    f"{pkt['budget_estimate']['image_count_available']} imgs)",
+                    flush=True,
+                )
+                s_rev = run_pi_stage(
+                    cwd=ws,
+                    session_dir=arm_root / "sessions" / "review",
+                    model_spec=frontier_model,
+                    prompt=prompt_stateless_review(pkt_path, case),
+                    tools="read",
+                    timeout_s=timeout_s,
+                )
+                stages["review"] = s_rev
+                review_verdict = parse_review_verdict(s_rev.get("last_assistant_text", ""))
             else:
                 assert plan_workspace is not None and plan_stage is not None
                 shutil.copytree(plan_workspace, ws)

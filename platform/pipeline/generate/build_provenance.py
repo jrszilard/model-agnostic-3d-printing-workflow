@@ -48,9 +48,15 @@ def environment():
             versions[package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
             versions[package] = None
-    # OCCT font geometry depends on installed glyph bytes, not just the CadQuery version.
-    fonts = {str(p): scope.digest(p) for p in Path("/usr/share/fonts").rglob("*")
-             if p.is_file() and p.suffix.lower() in {".ttf", ".otf", ".ttc"}}
+    # OCCT / ezdxf font geometry depends on installed glyph bytes, not just the CadQuery version.
+    font_dirs = [Path("/usr/share/fonts"), Path.home() / ".fonts", Path.home() / ".local/share/fonts"]
+    fonts = {}
+    for fdir in font_dirs:
+        if not fdir.is_dir():
+            continue
+        for p in fdir.rglob("*"):
+            if p.is_file() and p.suffix.lower() in {".ttf", ".otf", ".ttc"}:
+                fonts[str(p.resolve())] = scope.digest(p)
     return {"python": sys.version, "packages": versions, "fonts": fonts}
 
 
@@ -216,6 +222,11 @@ def run(source, out):
             if any(p.is_relative_to(Path(prefix).resolve()) for prefix in
                    (sys.prefix, sys.base_prefix, "/usr", "/lib")):
                 continue  # installed runtime; package/binary/font identity above
+            if name in interpreter.get("fonts", {}):
+                continue  # user-installed font already hashed into interpreter identity above
+            xdg_cache = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")).resolve()
+            if p == (xdg_cache / "ezdxf" / "font_manager_cache.json"):
+                continue  # ezdxf derived index of the hashed font set above
             if str(p) in {"/dev/null", "/dev/urandom", "/dev/random"} or str(p).startswith("/proc/"):
                 continue
         repository_cache[name] = ancestor
