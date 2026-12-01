@@ -625,60 +625,82 @@ def run_bakeoff(
                 part_dir = ws / "parts" / "bakeoff" / cid
                 stages["plan"] = plan_stage
 
-                exec_model = workhorse_model if arm == "sandwich-workhorse" else flash_model
-                print(f"    [Stage 2: Execute] {exec_model}", flush=True)
-                s_exec = run_pi_stage(
-                    cwd=ws,
-                    session_dir=arm_root / "sessions" / "execute",
-                    model_spec=exec_model,
-                    prompt=prompt_executor(case, part_dir),
-                    timeout_s=timeout_s,
-                )
-                stages["execute"] = s_exec
-
-                # Check final deterministic iterate state (read-only verify if already built, else full iterate)
-                stl_exists = (part_dir / "stl" / f"{cid}.stl").is_file()
-                iter_rep, iter_rc = iterate.run_iterate(
-                    part_dir,
-                    no_build=stl_exists,
-                    no_render=stl_exists and any((part_dir / "preview").glob("*_labelled.png")),
-                )
-
-                escalated = False
-                if iter_rc != 0:
-                    escalated = True
-                    print(f"    [Stage 2b: Escalation -> Frontier] {frontier_model} (rc={iter_rc}, res={iter_rep['result']})", flush=True)
-                    digest_txt = iterate.format_text(iter_rep)
-                    s_esc = run_pi_stage(
+                if not (part_dir / "spec.yaml").is_file():
+                    iter_rep = {"result": "MISSING_SPEC", "verify": {"verdict": "MISSING_SPEC"}, "spec_lock": {"spec_drift": False}}
+                    iter_rc = 2
+                    review_verdict = "ESCALATE"
+                    escalated = False
+                else:
+                    exec_model = workhorse_model if arm == "sandwich-workhorse" else flash_model
+                    print(f"    [Stage 2: Execute] {exec_model}", flush=True)
+                    s_exec = run_pi_stage(
                         cwd=ws,
-                        session_dir=arm_root / "sessions" / "escalate",
-                        model_spec=frontier_model,
-                        prompt=prompt_escalation(case, part_dir, digest_txt),
+                        session_dir=arm_root / "sessions" / "execute",
+                        model_spec=exec_model,
+                        prompt=prompt_executor(case, part_dir),
                         timeout_s=timeout_s,
                     )
-                    stages["escalate"] = s_esc
-                    iter_rep, iter_rc = iterate.run_iterate(part_dir, no_build=True, no_render=True)
+                    stages["execute"] = s_exec
 
-                # Stage 3: Stateless Frontier Review
-                pkt = review_packet.build_packet(part_dir)
-                pkt_md = review_packet.format_markdown(pkt)
-                pkt_path = arm_root / "review_packet.md"
-                pkt_path.write_text(pkt_md, encoding="utf-8")
-                print(
-                    f"    [Stage 3: Stateless Review] {frontier_model} (~{pkt['budget_estimate']['approx_text_tokens']} text tok, "
-                    f"{pkt['budget_estimate']['image_count_available']} imgs)",
-                    flush=True,
-                )
-                s_rev = run_pi_stage(
-                    cwd=ws,
-                    session_dir=arm_root / "sessions" / "review",
-                    model_spec=frontier_model,
-                    prompt=prompt_stateless_review(pkt_path, case),
-                    tools="read",
-                    timeout_s=timeout_s,
-                )
-                stages["review"] = s_rev
-                review_verdict = parse_review_verdict(s_rev.get("last_assistant_text", ""))
+                    # Check final deterministic iterate state (read-only verify if already built, else full iterate)
+                    stl_exists = (part_dir / "stl" / f"{cid}.stl").is_file()
+                    iter_rep, iter_rc = iterate.run_iterate(
+                        part_dir,
+                        no_build=stl_exists,
+                        no_render=stl_exists and any((part_dir / "preview").glob("*_labelled.png")),
+                    )
+
+                    escalated = False
+                    if iter_rc != 0:
+                        escalated = True
+                        print(f"    [Stage 2b: Escalation -> Frontier] {frontier_model} (rc={iter_rc}, res={iter_rep['result']})", flush=True)
+                        digest_txt = iterate.format_text(iter_rep)
+                        s_esc = run_pi_stage(
+                            cwd=ws,
+                            session_dir=arm_root / "sessions" / "escalate",
+                            model_spec=frontier_model,
+                            prompt=prompt_escalation(case, part_dir, digest_txt),
+                            timeout_s=timeout_s,
+                        )
+                        stages["escalate"] = s_esc
+                        iter_rep, iter_rc = iterate.run_iterate(part_dir, no_build=True, no_render=True)
+
+                    # Stage 3: Stateless Frontier Review
+                    pkt = review_packet.build_packet(part_dir)
+                    pkt_md = review_packet.format_markdown(pkt)
+                    pkt_path = arm_root / "review_packet.md"
+                    pkt_path.write_text(pkt_md, encoding="utf-8")
+                    print(
+                        f"    [Stage 3: Stateless Review] {frontier_model} (~{pkt['budget_estimate']['approx_text_tokens']} text tok, "
+                        f"{pkt['budget_estimate']['image_count_available']} imgs)",
+                        flush=True,
+                    )
+                    s_rev = run_pi_stage(
+                        cwd=ws,
+                        session_dir=arm_root / "sessions" / "review",
+                        model_spec=frontier_model,
+                        prompt=prompt_stateless_review(pkt_path, case),
+                        tools="read",
+                        timeout_s=timeout_s,
+                    )
+                    stages["review"] = s_rev
+                    review_verdict = parse_review_verdict(s_rev.get("last_assistant_text", ""))
+
+            if not (part_dir / "spec.yaml").is_file():
+                iter_rep = {"result": "MISSING_SPEC", "verify": {"verdict": "MISSING_SPEC"}, "spec_lock": {"spec_drift": False}}
+                iter_rc = 2
+                review_verdict = "ESCALATE"
+                escalated = False
+                gt = evaluate_step_ground_truth(part_dir / "step" / f"{cid}.step", case)
+                totals = combine_stage_metrics(list(stages.values()))
+                summary["results"].append({
+                    "case_id": cid, "tier": case["tier"], "arm": arm,
+                    "verify_result": "MISSING_SPEC", "spec_drift": False,
+                    "escalated": False, "review_verdict": "ESCALATE",
+                    "ground_truth": gt, "totals": totals,
+                    "stages": {k: {kk: vv for kk, vv in v.items() if kk != "last_assistant_text"} for k, v in stages.items()},
+                })
+                continue
 
             # Independent blinded ground-truth STEP evaluation
             gt = evaluate_step_ground_truth(part_dir / "step" / f"{cid}.step", case)
