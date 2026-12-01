@@ -75,6 +75,9 @@ fi
 # from this root picks up only this file and does not re-run the suites launched separately.
 launch "gate registry conformance"          python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_gates.py'
 launch "next-action / gate trace"           python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_next_action.py'
+launch "iterate / spec-lock / 2-strike"     python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_iterate.py'
+launch "stateless review packet"            python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_review_packet.py'
+launch "tiered bake-off harness (offline)"  python3 -m unittest discover -s platform/pipeline/agent-trials -t platform/pipeline/agent-trials -p 'test_bakeoff.py'
 launch "plate scope / clarification (offline)" python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_plate_scope.py'
 # Offline only: never auto-launch the opt-in namespace/CAD evaluation controls here.
 launch "isolated-evaluation offline tooling" python3 -m unittest discover -s platform/pipeline/isolation -p 'test_*.py'

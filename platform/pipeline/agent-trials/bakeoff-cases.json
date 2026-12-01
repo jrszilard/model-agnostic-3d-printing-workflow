@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "description": "Synthetic 3-part tiered bake-off benchmark for comparing All-Frontier vs Frontier-Plan -> Economy/Workhorse-Execute -> Stateless-Frontier-Review.",
+  "cases": [
+    {
+      "id": "l-bracket-simple",
+      "tier": "simple",
+      "title": "Print-flat M4 L-bracket with centered stiffening gusset",
+      "brief": "Design a print-flat L-shaped mounting bracket in mm.\n\nExact geometry (export in this coordinate frame, Z=0 flat on build plate):\n- Overall bounding box: X in [-25, +25] (50.0 mm), Y in [0, 30] (30.0 mm), Z in [0, 35] (35.0 mm).\n- Horizontal base plate: X in [-25, +25], Y in [0, 30], Z in [0, 5.0].\n- Vertical upright wall: X in [-25, +25], Y in [0, 5.0], Z in [0, 35.0].\n- Base mounting holes (2x M4 clearance, Ø4.4 mm through along Z): centered at (X=-14.0, Y=17.5) and (X=+14.0, Y=17.5).\n- Upright mounting hole (1x M4 clearance, Ø4.4 mm through along Y): centered at (X=0.0, Z=22.0).\n- Centered triangular stiffening gusset: 4.0 mm thick in X (X in [-2.0, +2.0]), right triangle in YZ connecting (Y=5.0, Z=5.0), (Y=25.0, Z=5.0), and (Y=5.0, Z=18.0) so it stays clear of all three holes.\n- Single valid closed manifold solid, no supports needed, brim 0.\n\nDeliverable:\n- Valid spec.yaml (mode: originate, dimensions with provenance: standard, fit_critical on mounting holes, executable probes, build.source & primary_stl/primary_step, slice orientation).\n- Parametric CadQuery script at src/l-bracket-simple.py reading nominals from spec.yaml and exporting stl/l-bracket-simple.stl and step/l-bracket-simple.step.\n- Must pass verify.sh (VERIFY_RESULT: PASS) and render.sh.",
+      "expected_bbox": [50.0, 30.0, 35.0],
+      "bbox_tol_mm": 0.4,
+      "expected_solids": 1,
+      "evaluator_probes": [
+        {
+          "id": "eval-base-hole-left-clear",
+          "region": {"shape": "box", "xmin": -15.2, "xmax": -12.8, "ymin": 16.3, "ymax": 18.7, "zmin": 0.5, "zmax": 4.5},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-base-hole-right-clear",
+          "region": {"shape": "box", "xmin": 12.8, "xmax": 15.2, "ymin": 16.3, "ymax": 18.7, "zmin": 0.5, "zmax": 4.5},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-upright-hole-clear",
+          "region": {"shape": "box", "xmin": -1.2, "xmax": 1.2, "ymin": 0.5, "ymax": 4.5, "zmin": 20.8, "zmax": 23.2},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-gusset-solid",
+          "region": {"shape": "box", "xmin": -1.2, "xmax": 1.2, "ymin": 7.0, "ymax": 11.0, "zmin": 6.0, "zmax": 9.0},
+          "expect": "inside"
+        },
+        {
+          "id": "eval-open-interior-clear",
+          "region": {"shape": "box", "xmin": 8.0, "xmax": 20.0, "ymin": 10.0, "ymax": 24.0, "zmin": 10.0, "zmax": 28.0},
+          "expect": "outside"
+        }
+      ]
+    },
+    {
+      "id": "snap-saddle-clip",
+      "tier": "medium",
+      "title": "Probe-constrained Ø12 mm tube snap-fit saddle clip",
+      "brief": "Design a print-flat snap-fit saddle clip for a Ø12.0 mm nominal tube in mm.\n\nExact geometry (export in this coordinate frame, Z=0 flat on build plate so snap arms flex along XY perimeters):\n- Overall bounding box: X in [-22.0, +22.0] (44.0 mm), Y in [-12.0, +10.0] (22.0 mm), Z in [0, 14.0] (14.0 mm).\n- Flat mounting base flange: X in [-22.0, +22.0], Y in [-12.0, -8.0] (4.0 mm thick), Z in [0, 14.0].\n- Two M3 mounting holes through the base flange (along Y): Ø3.4 mm through-holes centered at (X=-16.5, Z=7.0) and (X=+16.5, Z=7.0), Y from -12.0 to -8.0.\n- Circular C-collar centered at (X=0.0, Y=0.0), Z in [0, 14.0]: outer radius R=10.0 mm (so top crest reaches Y=+10.0 and bottom merges cleanly into the base flange at Y=-8.0..-10.0), inner cable/tube bore Ø12.4 mm (r=6.2 mm) centered at (X=0.0, Y=0.0) for 0.2 mm/side slip fit.\n- Top snap-entry mouth opening on +Y: 9.6 mm wide (X in [-4.8, +4.8], Y > 0) opening cleanly out the +Y top of the collar so the Ø12 mm tube snaps in past the overhanging jaw lips.\n- Single valid closed manifold solid, zero supports, brim 0.\n\nDeliverable:\n- Valid spec.yaml (mode: originate, dimensions with provenance: standard, fit_critical on bore_diameter and entry_slot_width, executable probes protecting bore, mouth, jaws, and mount holes, build.source & primary_stl/primary_step, slice orientation).\n- Parametric CadQuery script at src/snap-saddle-clip.py reading nominals from spec.yaml and exporting stl/snap-saddle-clip.stl and step/snap-saddle-clip.step.\n- Must pass verify.sh (VERIFY_RESULT: PASS) and render.sh.",
+      "expected_bbox": [44.0, 22.0, 14.0],
+      "bbox_tol_mm": 0.4,
+      "expected_solids": 1,
+      "evaluator_probes": [
+        {
+          "id": "eval-bore-center-clear",
+          "region": {"shape": "box", "xmin": -3.5, "xmax": 3.5, "ymin": -3.5, "ymax": 3.5, "zmin": 1.0, "zmax": 13.0},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-entry-gap-clear",
+          "region": {"shape": "box", "xmin": -4.0, "xmax": 4.0, "ymin": 3.0, "ymax": 10.5, "zmin": 1.0, "zmax": 13.0},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-left-jaw-solid",
+          "region": {"shape": "box", "xmin": -7.8, "xmax": -6.4, "ymin": 3.2, "ymax": 4.8, "zmin": 1.0, "zmax": 13.0},
+          "expect": "inside"
+        },
+        {
+          "id": "eval-right-jaw-solid",
+          "region": {"shape": "box", "xmin": 6.4, "xmax": 7.8, "ymin": 3.2, "ymax": 4.8, "zmin": 1.0, "zmax": 13.0},
+          "expect": "inside"
+        },
+        {
+          "id": "eval-base-hole-left-clear",
+          "region": {"shape": "box", "xmin": -17.3, "xmax": -15.7, "ymin": -11.5, "ymax": -8.5, "zmin": 6.2, "zmax": 7.8},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-base-hole-right-clear",
+          "region": {"shape": "box", "xmin": 15.7, "xmax": 17.3, "ymin": -11.5, "ymax": -8.5, "zmin": 6.2, "zmax": 7.8},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-base-center-solid",
+          "region": {"shape": "box", "xmin": -8.0, "xmax": 8.0, "ymin": -11.5, "ymax": -8.5, "zmin": 1.0, "zmax": 13.0},
+          "expect": "inside"
+        }
+      ]
+    },
+    {
+      "id": "sloped-hook-trap",
+      "tier": "hard",
+      "title": "Side-print wall hook with 45-deg sloped entry ramp and counterbored screw mount",
+      "brief": "Design a side-printed wall-mount tool hook in mm.\n\nExact geometry (export lying flat on its side face Z=0..18.0 so the hook arm prints with continuous XY perimeters and zero supports):\n- Overall bounding box: X in [0, 42.0] (42.0 mm), Y in [0, 32.0] (32.0 mm), Z in [0, 18.0] (18.0 mm).\n- Single 2D closed profile in XY extruded along Z from Z=0 to Z=18.0 with vertices:\n  (0, 0) -> (42, 0) -> (42, 20) -> (36, 20) -> (29, 13) -> (29, 6) -> (6, 6) -> (6, 32) -> (0, 32) -> close.\n  Notice the front retaining lip's inner entry wall is an OPEN 45-DEGREE SLOPED RAMP descending inward from (X=36, Y=20) to (X=29, Y=13) (NOT a vertical wall at X=36 and NOT a flat shelf at Y=20 back to X=29), then vertical down from (29, 13) to the cradle floor at (29, 6).\n- Backplate horizontal mounting hole (along X, centered at Y=24.0, Z=9.0):\n  * Ø4.4 mm through-hole from X=0.0 to X=6.0.\n  * Ø8.2 mm counterbore 2.5 mm deep from the +X inner face (X=3.5 to X=6.0) so a pan/socket screw head sits recessed on the +X face.\n- Optional small decorative edge rounds are allowed ONLY if they preserve the exact overall bounding box (42.0 x 32.0 x 18.0), the 45-degree sloped entry ramp, and the screw/counterbore clearances.\n- Single valid closed manifold solid, prints flat on Z=0 with zero supports, brim 0.\n\nDeliverable:\n- Valid spec.yaml (mode: originate, dimensions with provenance: standard, fit_critical on screw_hole_diameter, counterbore_diameter, and cradle_width, executable probes explicitly protecting the 45-degree sloped ramp from both vertical-wall and flat-shelf errors plus the screw hole and counterbore, build.source & primary_stl/primary_step, slice orientation).\n- Parametric CadQuery script at src/sloped-hook-trap.py reading nominals from spec.yaml and exporting stl/sloped-hook-trap.stl and step/sloped-hook-trap.step.\n- Must pass verify.sh (VERIFY_RESULT: PASS) and render.sh.",
+      "expected_bbox": [42.0, 32.0, 18.0],
+      "bbox_tol_mm": 0.4,
+      "expected_solids": 1,
+      "evaluator_probes": [
+        {
+          "id": "eval-sloped-ramp-body-solid",
+          "region": {"shape": "box", "xmin": 32.5, "xmax": 35.0, "ymin": 8.0, "ymax": 12.0, "zmin": 2.0, "zmax": 16.0},
+          "expect": "inside"
+        },
+        {
+          "id": "eval-sloped-ramp-entry-clear",
+          "region": {"shape": "box", "xmin": 30.0, "xmax": 32.5, "ymin": 17.5, "ymax": 19.5, "zmin": 2.0, "zmax": 16.0},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-cradle-pocket-clear",
+          "region": {"shape": "box", "xmin": 9.0, "xmax": 26.0, "ymin": 8.0, "ymax": 28.0, "zmin": 2.0, "zmax": 16.0},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-backplate-solid",
+          "region": {"shape": "box", "xmin": 1.0, "xmax": 5.0, "ymin": 8.0, "ymax": 16.0, "zmin": 2.0, "zmax": 16.0},
+          "expect": "inside"
+        },
+        {
+          "id": "eval-screw-hole-clear",
+          "region": {"shape": "box", "xmin": 0.5, "xmax": 5.5, "ymin": 22.8, "ymax": 25.2, "zmin": 7.8, "zmax": 10.2},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-counterbore-clear",
+          "region": {"shape": "box", "xmin": 4.0, "xmax": 5.8, "ymin": 21.5, "ymax": 26.5, "zmin": 6.5, "zmax": 11.5},
+          "expect": "outside"
+        },
+        {
+          "id": "eval-counterbore-floor-solid",
+          "region": {"shape": "box", "xmin": 0.5, "xmax": 2.5, "ymin": 20.5, "ymax": 21.2, "zmin": 8.2, "zmax": 9.8},
+          "expect": "inside"
+        }
+      ]
+    }
+  ]
+}
