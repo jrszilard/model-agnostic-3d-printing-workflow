@@ -448,6 +448,52 @@ printf 'import("part.stl");\n' > _preview.scad
 openscad -o preview.png --imgsize=800,800 --viewall --autocenter --camera=0,0,0,55,0,25,0 _preview.scad
 ```
 
+## Digital iteration loop (`iterate.py` / `iterate.sh`)
+Collapses `build.sh → verify.sh → render.sh → labelmap.json summary` into **one deterministic
+command** returning a compact (<40-line) numeric digest (or `--json`). Designed to cut multi-turn
+token burn across any model tier while enforcing two execution guardrails:
+
+- **Anti-gaming `spec_lock` (`--lock-spec` / `--unlock-spec` / `--check-lock`):** snapshots the
+  SHA-256 and exact text of `spec.yaml` into `<part>/.iterate/spec_lock.json` (gitignored). If an
+  execution model modifies `spec.yaml` (e.g. loosening tolerances, downgrading `fit_critical`, or
+  weakening a probe), `iterate.py` refuses immediately with `ITERATE_RESULT: SPEC_DRIFT` (exit `21`)
+  and prints the unified diff before building.
+- **2-strike circuit breaker (`--max-strikes 2`):** tracks consecutive failures on the same
+  normalized error signature (`build:occ:...`, `verify:probe:<id>`, `verify:dim:<name>`) in
+  `<part>/.iterate/strikes.json`. On the second consecutive hit, returns `ITERATE_RESULT: ESCALATE`
+  (exit `20`) so low-cost execution stops looping and escalates a compact diagnosis packet. Passing
+  (`PASS`/`DEBT`) or `--reset-strikes` clears the counter.
+- **Numeric geometry before pixels:** summarizes `<stem>.labelmap.json` (face counts by kind plus
+  top labelled face IDs, areas, radii, centroids, and normals) so execution models can debug B-rep
+  geometry without loading 5–8 preview PNGs on every pass.
+
+```bash
+python3 platform/pipeline/iterate.py <part_dir> --lock-spec        # lock spec after planning
+python3 platform/pipeline/iterate.py <part_dir>                    # build -> verify -> render digest
+python3 platform/pipeline/iterate.py <part_dir> --no-render --json # fast math/probe loop
+python3 platform/pipeline/iterate.py <part_dir> --reset-strikes    # clear strike counter after escalation
+python3 platform/pipeline/iterate.py <part_dir> --unlock-spec      # unlock before intentional spec revision
+```
+`iterate.py` never supplies `APPROVED=1`, physical qualification (`CONFIRMED=1`), or a gate bypass.
+
+## Stateless adversarial review packet (`review_packet.py`)
+Read-only builder that packs a part or plate into a bounded (~3.5k–6k text token) Markdown or JSON
+evidence bundle so any vision-capable frontier model can audit a build or handoff in a single
+stateless turn without re-reading a 200k-token execution transcript.
+
+```bash
+python3 platform/pipeline/review_packet.py <part_or_plate_dir> [--part <part_dir>] [--photoref <dir>]
+python3 platform/pipeline/review_packet.py <part_or_plate_dir> --json
+```
+Includes: live `next_action.py` state, `spec.yaml` + `spec_lock` drift diff + `qualification_check`
+errors/warnings, bounded generator source, `verify.stamp` + `labelmap.json` summary, plate handoff /
+inventory / `geom-diff` reports (when given a plate dir), **exact verified visible disk paths** to
+labelled drawings, 5-view renders, `supports.png`, `photoref/` images, and latest `qa/iterations/`,
+plus a 5-point adversarial fault-hunting rubric that separates blocking geometry/orientation/safety
+defects (`REVISE`) from non-blocking probe-hardening ideas (`READY_FOR_HUMAN` with `ADVISORY`).
+Strictly advisory (`platform/AGENTS.md` Rule #8); never overrides a failed deterministic gate or
+human approval.
+
 ## Support illustration (from the sliced gcode)
 `plot-supports.py` answers "show me the supports, not just the model" for the handoff — the model
 preview (`render.sh`) can't show support structure. It separates support extrusion
