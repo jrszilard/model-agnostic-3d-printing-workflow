@@ -98,6 +98,25 @@ class Labels(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             hook.relabel(lines)
 
+    def test_a_tall_piece_printing_alone_keeps_its_label_across_layer_changes(self):
+        # PrusaSlicer 2.9 stops switching labels once one piece is left: B's travel and its next layer
+        # follow the layer change under B's own label.  Nothing to move; cancelling either still works.
+        lines = plate()
+        tail = len(lines) - 3                                   # before the closing S-1 / retract / lift
+        extra = []
+        for k in range(3, 6):
+            z = round(0.2 * (k + 1), 3)
+            extra += [";LAYER_CHANGE\n", ";Z:%g\n" % z, "G1 E-.7 F2700\n",
+                      "G1 X%.1f Y110 Z%g F21000\n" % (START[1] + 5, round(z - .2, 3)),
+                      "G1 X%.1f Y107 Z%g\n" % (START[1], z + .4), "G1 Z%g F720\n" % z, "G1 E.7 F1500\n",
+                      "G1 X%.1f Y107 E.2 F3000\n" % (START[1] + 5), "G1 X%.1f Y110 E.2\n" % (START[1] + 5)]
+        lines[tail:tail] = extra
+        fixed, seen, moved = hook.relabel(list(lines))
+        self.assertEqual((seen, moved), (5, 2))
+        result, sim = verdict(fixed, ["A", "B"])
+        self.assertTrue(result["passed"], result["hard"])
+        self.assertEqual([bad for _, bad, _ in sim], [0, 0])
+
     def fixed(self, **kw):
         return hook.relabel(plate(**kw))[0]
 

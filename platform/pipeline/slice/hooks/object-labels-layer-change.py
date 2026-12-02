@@ -73,25 +73,37 @@ def relabel(lines):
         if line.strip() == ";LAYER_CHANGE" and cur is not None and cur >= 0:
             seen += 1
             px, py, pz = x, y, z
-            first = label = None
+            first = label = fed = None
             j = i + 1
             while j < n:
                 cmd, tail = _code(lines[j])
                 if cmd == "M486" and _select(tail) is not None:
                     label = j
                     break
+                if lines[j].strip() == ";LAYER_CHANGE":
+                    # The whole layer printed under the current label with no switch: only this piece is left
+                    # (a tall piece's tail).  Its travel already belongs to it; nothing to move.  The labels
+                    # gate still proves every move lies on its own piece.
+                    break
                 if cmd in MOVES:
                     args = {k: float(v) for k, v in PARAM.findall(tail)}
                     leaves = any(k in args and (p is None or abs(args[k] - p) > 1e-9) for k, p in (("X", px), ("Y", py), ("Z", pz)))
-                    if args.get("E", 0.0) > 0 and first is not None:
-                        raise RuntimeError("line %d: material is fed between a layer change's travel and its label; "
-                                           "this layout is not known, refusing to relabel it" % (j + 1))
+                    if args.get("E", 0.0) > 0 and first is not None and fed is None:
+                        fed = j
                     if leaves and first is None:
                         first = j
                     px, py, pz = args.get("X", px), args.get("Y", py), args.get("Z", pz)
                 elif cmd in ("G28", "G92") and any(a[:1] in "XYZ" for a in tail.split()):
                     raise RuntimeError("line %d: %s inside a layer change; refusing to relabel it" % (j + 1, cmd))
                 j += 1
+            if label is not None and _select(_code(lines[label])[1]) == -1:
+                nxt = _code(lines[label + 1]) if label + 1 < n else ("", "")
+                after = _select(nxt[1]) if nxt[0] == "M486" else None
+                if after is None or after < 0:
+                    label = None        # the current piece's block just ends (end of print): not a switch
+            if label is not None and fed is not None and fed < label:
+                raise RuntimeError("line %d: material is fed between a layer change's travel and its label; "
+                                   "this layout is not known, refusing to relabel it" % (fed + 1))
             if label is not None and first is not None and first < label:
                 take = [label]
                 nxt = _code(lines[label + 1]) if label + 1 < n else ("", "")
