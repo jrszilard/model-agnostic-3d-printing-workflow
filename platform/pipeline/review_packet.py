@@ -31,6 +31,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "verify")]
 
+import island_check  # noqa: E402
 import iterate  # noqa: E402
 import next_action  # noqa: E402
 import plate_inventory  # noqa: E402
@@ -112,40 +113,105 @@ def find_photoref_images(part_dir: Path, explicit_dir: Path | None, limit: int =
     return [file_info(p) for p in found]
 
 
-def find_latest_qa(part_dir: Path) -> dict[str, Any] | None:
-    qa_dir = part_dir / "qa" / "iterations"
-    if not qa_dir.is_dir():
-        return None
-    yamls = sorted(qa_dir.glob("*.yaml")) + sorted(qa_dir.glob("*.yml"))
-    if not yamls:
-        return None
-    latest = yamls[-1]
-    raw = latest.read_text(encoding="utf-8", errors="replace")
+def _summarize_qa_file(path: Path, max_lines: int = 120) -> dict[str, Any]:
+    """Extract human outcomes, checks, learning, and verbatim reports without 2000-line font hash tables."""
+    raw = path.read_text(encoding="utf-8", errors="replace")
     lines = raw.splitlines()
-    bounded = "\n".join(lines[:120])
-    if len(lines) > 120:
-        bounded += f"\n... ({len(lines) - 120} more lines truncated)"
+    try:
+        parsed = yaml.safe_load(raw)
+    except Exception:
+        parsed = None
+    if isinstance(parsed, dict) and any(k in parsed for k in ("outcome", "reports", "objective", "learning")):
+        slim: dict[str, Any] = {}
+        for k in ("iteration_id", "part_id", "attempt_kind", "objective", "outcome", "learning", "reports", "attestation"):
+            if k in parsed and parsed[k] is not None:
+                slim[k] = parsed[k]
+        # Keep brief plate/source IDs without dumping producer.record.interpreter.fonts.
+        art = parsed.get("artifact")
+        if isinstance(art, dict):
+            slim_art = {}
+            for k in ("models", "estimate", "profiles", "overrides", "support_requested"):
+                if k in art and art[k] is not None:
+                    slim_art[k] = art[k]
+            if slim_art:
+                slim["artifact_summary"] = slim_art
+        dumped = yaml.safe_dump(slim, sort_keys=False, width=100)
+        dumped_lines = dumped.splitlines()
+        bounded = "\n".join(dumped_lines[:max_lines])
+        if len(dumped_lines) > max_lines:
+            bounded += f"\n... ({len(dumped_lines) - max_lines} more lines truncated)"
+        has_reports = bool(parsed.get("reports")) or (
+            isinstance(parsed.get("outcome"), dict) and parsed["outcome"].get("state") not in (None, "planned")
+        )
+        return {
+            "path": str(path),
+            "exists": True,
+            "line_count": len(lines),
+            "has_reports": has_reports,
+            "content": bounded,
+        }
+    bounded = "\n".join(lines[:max_lines])
+    if len(lines) > max_lines:
+        bounded += f"\n... ({len(lines) - max_lines} more lines truncated)"
     return {
-        "path": str(latest),
+        "path": str(path),
         "exists": True,
         "line_count": len(lines),
+        "has_reports": True,
         "content": bounded,
     }
 
 
-def collect_visuals(part_dir: Path | None, plate_dir: Path | None, photoref_dir: Path | None) -> dict[str, Any]:
+def find_latest_qa(part_dir: Path) -> dict[str, Any] | None:
+    qa_dir = part_dir / "qa" / "iterations"
+    if not qa_dir.is_dir():
+        return None
+    yamls = sorted(list(qa_dir.glob("*.yaml")) + list(qa_dir.glob("*.yml")))
+    if not yamls:
+        return None
+    latest = _summarize_qa_file(yamls[-1])
+    if not latest.get("has_reports") and len(yamls) > 1:
+        for older in reversed(yamls[:-1]):
+            cand = _summarize_qa_file(older)
+            if cand.get("has_reports"):
+                latest["previous_reported"] = cand
+                break
+    return latest
+
+
+def collect_visuals(
+    part_dir: Path | None,
+    plate_dir: Path | None,
+    photoref_dir: Path | None,
+    *,
+    primary_stem: str | None = None,
+) -> dict[str, Any]:
     labelled: list[dict[str, Any]] = []
     views: list[dict[str, Any]] = []
+    docs_maps: list[dict[str, Any]] = []
     supports_plot: dict[str, Any] | None = None
     diff_views: list[dict[str, Any]] = []
 
     if part_dir and (part_dir / "preview").is_dir():
         pdir = part_dir / "preview"
-        for p in sorted(pdir.glob("*_labelled.png")):
-            labelled.append(file_info(p))
-        for p in sorted(pdir.glob("*.png")):
-            if not p.name.endswith("_labelled.png"):
-                views.append(file_info(p))
+        all_labelled = sorted(pdir.glob("*_labelled.png"))
+        all_views = [p for p in sorted(pdir.glob("*.png")) if not p.name.endswith("_labelled.png")]
+        if primary_stem:
+            prefix = f"{primary_stem}_"
+            cur_labelled = [p for p in all_labelled if p.name.startswith(prefix)]
+            cur_views = [p for p in all_views if p.name.startswith(prefix)]
+            if cur_labelled:
+                all_labelled = cur_labelled
+            if cur_views:
+                all_views = cur_views
+        labelled = [file_info(p) for p in all_labelled]
+        views = [file_info(p) for p in all_views]
+
+    if part_dir and (part_dir / "docs").is_dir():
+        ddir = part_dir / "docs"
+        maps = sorted(ddir.glob("*parts-map*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for p in maps[:2]:
+            docs_maps.append(file_info(p))
 
     if plate_dir:
         sp = plate_dir / "supports.png"
@@ -157,17 +223,58 @@ def collect_visuals(part_dir: Path | None, plate_dir: Path | None, photoref_dir:
     return {
         "labelled_drawings": labelled,
         "views": views,
+        "parts_maps": docs_maps,
         "supports_plot": supports_plot,
         "baseline_diff_views": diff_views,
         "photoref": photorefs,
     }
 
 
-def build_rubric(spec: dict[str, Any] | None, spec_drift: bool, has_plate: bool, has_photoref: bool, has_qa: bool) -> list[dict[str, str]]:
+def _inspect_motion_audit(spec: dict[str, Any] | None, src_raw: str | None) -> dict[str, Any]:
+    comps = (spec or {}).get("components") or []
+    needs_motion = bool(
+        (spec or {}).get("joints")
+        or (spec or {}).get("fits")
+        or (isinstance(comps, list) and len(comps) > 1)
+    )
+    src = src_raw or ""
+    uses_motion = bool(re.search(r"\b(from\s+motion\b|import\s+motion\b|motion\.(slide|must_stop|free_turn|sweep)\b)", src))
+    return {
+        "recommended": needs_motion,
+        "detected_in_source": uses_motion,
+        "note": (
+            "PASS: source invokes motion.py kinematic checks."
+            if uses_motion
+            else (
+                "ADVISORY: multi-piece / mating part has no motion.py (slide/must_stop/free_turn) check in generator — "
+                "verify escape paths, lateral slide-out, rocking/tilt, and stacked-key clearance explicitly."
+                if needs_motion
+                else "Single static body; motion.py checks not required."
+            )
+        ),
+    }
+
+
+def build_rubric(
+    spec: dict[str, Any] | None,
+    spec_drift: bool,
+    has_plate: bool,
+    has_photoref: bool,
+    has_qa: bool,
+    *,
+    island_warn: bool = False,
+    missing_object_labels: bool = False,
+) -> list[dict[str, str]]:
     mode = ((spec or {}).get("design") or {}).get("mode", "unknown")
     has_fasteners = bool((spec or {}).get("fasteners"))
     has_joints = bool((spec or {}).get("joints"))
     has_fits = bool((spec or {}).get("fits"))
+
+    bed_extras = []
+    if island_warn:
+        bed_extras.append("CRITICAL: island_check flagged unanchored perimeter/overhang starts in G-code — inspect every flagged Z/XY ledge for unsupported droop before approving.")
+    if missing_object_labels:
+        bed_extras.append("Plate has multiple parts without --label-pieces; flag whether individual object cancellation is needed.")
 
     rubric = [
         {
@@ -182,12 +289,13 @@ def build_rubric(spec: dict[str, Any] | None, spec_drift: bool, has_plate: bool,
         },
         {
             "id": "bed_and_supports",
-            "title": "Bed Stability, Orientation & Support Access",
+            "title": "Bed Stability, Overhangs & Support Access",
             "check": (
-                "Inspect supports.png, plate orientation, and --brim 0 compliance: confirm broad flat bed contact, "
-                "no unstable line/point contact, and no supports trapped inside fit-critical bores, threads, or snap lips."
+                "Inspect supports.png, island_check overhang warnings, plate orientation, and --brim 0 compliance: confirm broad flat bed contact, "
+                "no unstable line/point contact, no unsupported horizontal ledges, and no supports trapped inside fit-critical bores, threads, or snap lips."
+                + (" " + " ".join(bed_extras) if bed_extras else "")
                 if has_plate
-                else "Inspect declared slice orientation and geometry underside: verify broad flat bed contact and whether print orientation traps supports on fit surfaces."
+                else "Inspect declared slice orientation and geometry underside: verify broad flat bed contact, printable overhangs (<=45 deg or bridged/supported), and whether print orientation traps supports on fit surfaces."
             ),
         },
         {
@@ -200,9 +308,9 @@ def build_rubric(spec: dict[str, Any] | None, spec_drift: bool, has_plate: bool,
         },
         {
             "id": "assembly_clearance",
-            "title": "Physical Mating, Hardware & Tool Access",
+            "title": "Physical Mating, Kinematics & Escape Paths",
             "check": (
-                "Verify realistic assembly clearance for "
+                "Verify realistic assembly clearance AND kinematic motion (entry, seated lock, lateral slide-out, rocking/tilt, and stacked-key/neighbor interference — not just static seated pose) for "
                 + ", ".join(
                     x
                     for x, cond in [
@@ -213,7 +321,7 @@ def build_rubric(spec: dict[str, Any] | None, spec_drift: bool, has_plate: bool,
                     if cond
                 )
                 if (has_fasteners or has_joints or has_fits)
-                else "Check mating clearances, lead-in chamfers, and physical tool/hand access around the part."
+                else "Check mating clearances, kinematic assembly/escape paths (slide-out, tilt, stacked interference), lead-in chamfers, and physical tool/hand access."
             ),
         },
         {
@@ -222,8 +330,8 @@ def build_rubric(spec: dict[str, Any] | None, spec_drift: bool, has_plate: bool,
             "check": (
                 "Compare labelled drawings against design.purpose"
                 + (" AND the ground-truth photoref/ images" if has_photoref else "")
-                + (" AND the latest physical QA iteration delta" if has_qa else "")
-                + ": hunt for missing features, mirrored text/polarity, prose misreads (e.g. flat vs sloped surfaces), or unintended regressions."
+                + (" AND the latest physical QA iteration verbatim bench reports" if has_qa else "")
+                + ": hunt for missing features, mirrored text/polarity, prose misreads (e.g. flat vs sloped surfaces or superseded concepts), or unintended regressions."
             ),
         },
     ]
@@ -315,9 +423,10 @@ def build_packet(
 
         # Source code (bounded)
         src = iterate.resolve_build_source(resolved_part, spec)
+        src_raw_full: str | None = None
         if src and src.is_file():
-            src_raw = src.read_text(encoding="utf-8", errors="replace")
-            src_lines = src_raw.splitlines()
+            src_raw_full = src.read_text(encoding="utf-8", errors="replace")
+            src_lines = src_raw_full.splitlines()
             bounded_src = "\n".join(src_lines[:max_source_lines])
             truncated = len(src_lines) > max_source_lines
             if truncated:
@@ -327,12 +436,14 @@ def build_packet(
                 "sha256": iterate.sha256_file(src),
                 "line_count": len(src_lines),
                 "truncated": truncated,
+                "motion_audit": _inspect_motion_audit(spec, src_raw_full),
                 "content": bounded_src,
             }
 
         # Geometry summary (verify.stamp + labelmap.json)
         vstamp = parse_stamp(resolved_part / "verify.stamp")
         stl = iterate.resolve_primary_stl(resolved_part, spec)
+        primary_stem = stl.stem if stl else None
         labelmap = None
         if stl is not None:
             labelmap = iterate.summarize_labelmap(resolved_part / "preview" / f"{stl.stem}.labelmap.json", max_faces=12)
@@ -349,7 +460,11 @@ def build_packet(
         }
 
         packet["qa_latest"] = find_latest_qa(resolved_part)
+    else:
+        primary_stem = None
 
+    island_warn = False
+    missing_object_labels = False
     if plate_dir is not None:
         handoff_fields = parse_stamp(plate_dir / "handoff.txt")
         vslice_path = plate_dir / "verify_slice.txt"
@@ -366,19 +481,60 @@ def build_packet(
             inv_summary = {"requested": plate_inventory.counts(inv_req)}
         except Exception:
             pass
+
+        # Overhang / island advisory telemetry (from island_check.txt or quick G-code check).
+        island_summary: dict[str, Any] | None = None
+        ic_txt = plate_dir / "island_check.txt"
+        gcode_p = plate_dir / "plate_1.gcode"
+        if ic_txt.is_file():
+            raw_ic = ic_txt.read_text(encoding="utf-8", errors="replace").strip()
+            island_warn = "WARN" in raw_ic
+            island_summary = {"path": str(ic_txt), "passed": not island_warn, "summary": "\n".join(raw_ic.splitlines()[:10])}
+        elif gcode_p.is_file():
+            try:
+                ic_res = island_check.check_gcode(str(gcode_p), perimeters_only=True, near_mm=1.2)
+                island_warn = not ic_res["passed"]
+                island_summary = {
+                    "path": str(gcode_p),
+                    "passed": ic_res["passed"],
+                    "max_distance_mm": ic_res["max_distance_mm"],
+                    "findings_count": len(ic_res["findings"]),
+                    "top_findings": ic_res["findings"][:6],
+                }
+            except Exception:
+                pass
+
+        # Per-object cancel-label check (--label-pieces) on multi-part plates.
+        obj_labels_info: dict[str, Any] | None = None
+        smeta_p = plate_dir / "slice_meta.json"
+        if smeta_p.is_file():
+            try:
+                smeta = json.loads(smeta_p.read_text(encoding="utf-8"))
+                has_ol = bool(smeta.get("object_labels"))
+                pparts = plate_dir / "plate_parts.txt"
+                n_parts = len([ln for ln in pparts.read_text(encoding="utf-8").splitlines() if ln.strip()]) if pparts.is_file() else 0
+                if inv_summary:
+                    n_parts = max(n_parts, sum((inv_summary.get("requested") or {}).values()))
+                missing_object_labels = n_parts > 1 and not has_ol
+                obj_labels_info = {"enabled": has_ol, "piece_count": n_parts}
+            except Exception:
+                pass
+
         packet["plate"] = {
             "plate_dir": str(plate_dir),
             "handoff_txt": file_info(plate_dir / "handoff.txt"),
             "plate_3mf": file_info(plate_dir / "plate.3mf"),
-            "plate_gcode": file_info(plate_dir / "plate_1.gcode"),
+            "plate_gcode": file_info(gcode_p),
             "qualification_manifest": file_info(plate_dir / "qualification_manifest.json"),
             "verify_slice": vslice_path.read_text(encoding="utf-8", errors="replace").strip() if vslice_path.is_file() else None,
+            "island_check": island_summary,
+            "object_labels": obj_labels_info,
             "handoff_fields": {k: (v[0] if len(v) == 1 else v) for k, v in handoff_fields.items()},
             "inventory": inv_summary,
             "geom_diff": diff_summary,
         }
 
-    visuals = collect_visuals(resolved_part, plate_dir, photoref_dir)
+    visuals = collect_visuals(resolved_part, plate_dir, photoref_dir, primary_stem=primary_stem)
     packet["visual_artifacts"] = visuals
     packet["adversarial_rubric"] = build_rubric(
         spec,
@@ -386,6 +542,8 @@ def build_packet(
         has_plate=plate_dir is not None,
         has_photoref=bool(visuals["photoref"]),
         has_qa=packet["qa_latest"] is not None,
+        island_warn=island_warn,
+        missing_object_labels=missing_object_labels,
     )
 
     # Estimate text token size cleanly (excluding image tokens).
@@ -396,6 +554,7 @@ def build_packet(
         "image_count_available": (
             len(visuals["labelled_drawings"])
             + len(visuals["views"])
+            + len(visuals.get("parts_maps") or [])
             + (1 if visuals["supports_plot"] and visuals["supports_plot"]["exists"] else 0)
             + len(visuals["photoref"])
         ),
@@ -473,6 +632,27 @@ def format_markdown(packet: dict[str, Any]) -> str:
             fi = pl[key]
             lines.append(f"- `{fi['path']}` (exists={fi['exists']}, {fi['size_bytes']} bytes)")
         lines.append(f"- `verify_slice.txt`: `{pl['verify_slice']}`")
+        if pl.get("island_check"):
+            ic = pl["island_check"]
+            if ic.get("passed"):
+                lines.append("- `island_check` (overhang/mid-air perimeters): **PASS**")
+            elif "summary" in ic:
+                lines.append(f"- `island_check` (**ADVISORY WARN** — `{ic['path']}`):")
+                lines.append("```text")
+                lines.append(ic["summary"])
+                lines.append("```")
+            else:
+                lines.append(
+                    f"- `island_check` (**ADVISORY WARN**): {ic.get('findings_count', 0)} unanchored spot(s), max `{ic.get('max_distance_mm', 0):.2f} mm`"
+                )
+                for row in ic.get("top_findings") or []:
+                    lines.append(f"  - z={row['z']:.3f} ({row['x']:.1f},{row['y']:.1f}) nearest_below={row['distance_mm']}mm ({row['type']})")
+        if pl.get("object_labels") is not None:
+            ol = pl["object_labels"]
+            lines.append(
+                f"- `object_labels` (`--label-pieces`): enabled=`{ol['enabled']}` (pieces={ol['piece_count']})"
+                + (" **WARNING: multi-piece plate without per-object cancel labels**" if (ol["piece_count"] > 1 and not ol["enabled"]) else "")
+            )
         if pl.get("inventory"):
             lines.append(f"- `plate_inventory` requested: `{pl['inventory']['requested']}`")
         if pl.get("geom_diff"):
@@ -487,6 +667,7 @@ def format_markdown(packet: dict[str, Any]) -> str:
     for label, key in (
         ("Labelled orthographic drawings", "labelled_drawings"),
         ("5-view renders", "views"),
+        ("Coded parts maps", "parts_maps"),
         ("Ground-truth photoref", "photoref"),
         ("Baseline diff renders", "baseline_diff_views"),
     ):
@@ -502,15 +683,24 @@ def format_markdown(packet: dict[str, Any]) -> str:
     qa = packet.get("qa_latest")
     if qa:
         lines.append("")
-        lines.append(f"## 6. Latest Physical QA Iteration (`{qa['path']}`)")
+        lines.append(f"## 6. Physical QA Iterations (`{qa['path']}`)")
         lines.append("```yaml")
         lines.append(qa["content"].rstrip())
         lines.append("```")
+        prev_qa = qa.get("previous_reported")
+        if prev_qa:
+            lines.append(f"### Most Recent Reported Bench Result (`{prev_qa['path']}`)")
+            lines.append("```yaml")
+            lines.append(prev_qa["content"].rstrip())
+            lines.append("```")
 
     src = packet.get("source")
     if src:
         lines.append("")
         lines.append(f"## 7. Generator Source (`{src['path']}`, {src['line_count']} lines, sha256={src['sha256'][:12]})")
+        ma = src.get("motion_audit")
+        if ma:
+            lines.append(f"- **Kinematic motion audit (`motion.py`):** {ma['note']}")
         lines.append("```python")
         lines.append(src["content"].rstrip())
         lines.append("```")

@@ -133,6 +133,54 @@ class ReviewPacketTests(unittest.TestCase):
         self.assertIn("## 4. Plate & Handoff Artifacts", md)
         self.assertIn("supports.png", md)
 
+    def test_stale_variant_renders_are_filtered_and_reported_qa_survives_font_hashes(self) -> None:
+        # Stale historical renders alongside current primary_stl stem renders
+        (self.part / "preview" / "clip-demo--old_iso.png").write_bytes(b"\x89PNG\r\n\x1a\nold")
+        (self.part / "preview" / "clip-demo--old_top_labelled.png").write_bytes(b"\x89PNG\r\n\x1a\nold")
+        # Latest QA is a planned record with huge font hash noise; older QA has the bench report.
+        font_noise = "\n".join(f"          /usr/share/fonts/F{i}.ttf: {'a'*64}" for i in range(150))
+        (self.part / "qa" / "iterations" / "2026-12-01-i1.yaml").write_text(
+            "iteration_id: 2026-12-01-i1\n"
+            "artifact:\n  source:\n    producer:\n      record:\n        interpreter:\n          fonts:\n"
+            f"{font_noise}\n"
+            "outcome:\n  state: reported\n"
+            "reports:\n  - by: Operator\n    said: 'finger tab drooped without supports'\n",
+            encoding="utf-8",
+        )
+        (self.part / "qa" / "iterations" / "2026-12-02-i2.yaml").write_text(
+            "iteration_id: 2026-12-02-i2\noutcome:\n  state: planned\nreports: []\n",
+            encoding="utf-8",
+        )
+
+        pkt = review_packet.build_packet(self.part, state_dir=self.state)
+        view_names = [Path(v["path"]).name for v in pkt["visual_artifacts"]["views"]]
+        lbl_names = [Path(v["path"]).name for v in pkt["visual_artifacts"]["labelled_drawings"]]
+        self.assertEqual(view_names, ["clip-demo_iso.png"])
+        self.assertEqual(lbl_names, ["clip-demo_top_labelled.png"])
+        md = review_packet.format_markdown(pkt)
+        self.assertIn("finger tab drooped without supports", md)
+        self.assertNotIn("/usr/share/fonts/F99.ttf", md)
+
+    def test_plate_island_warn_and_missing_object_labels_surface_in_rubric(self) -> None:
+        plate = self.root / "build" / "clip-demo-bad"
+        plate.mkdir(parents=True)
+        (plate / "plate_geom.txt").write_text(f"abcd1234  {self.part / 'stl' / 'clip-demo.stl'}\n", encoding="utf-8")
+        (plate / "verify_slice.txt").write_text("PASS\n", encoding="utf-8")
+        (plate / "slice_meta.json").write_text('{"object_labels": false}\n', encoding="utf-8")
+        (plate / "plate_parts.txt").write_text("a.stl\nb.stl\n", encoding="utf-8")
+        (plate / "island_check.txt").write_text(
+            "ISLAND CHECK: WARN — 3 unanchored start/overhang spot(s) (max 7.52 mm)\n", encoding="utf-8"
+        )
+        (plate / "plate_1.gcode").write_text("; gcode\nG28\n", encoding="utf-8")
+
+        pkt = review_packet.build_packet(plate, state_dir=self.state)
+        self.assertFalse(pkt["plate"]["island_check"]["passed"])
+        self.assertEqual(pkt["plate"]["object_labels"], {"enabled": False, "piece_count": 2})
+        md = review_packet.format_markdown(pkt)
+        self.assertIn("ADVISORY WARN", md)
+        self.assertIn("multi-piece plate without per-object cancel labels", md)
+        self.assertIn("CRITICAL: island_check flagged", md)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,9 @@ set -uo pipefail
 _stamp_version_line(){ :; }; eval "_stamp_version_line() $(declare -f version_line | tail -n +2)"
 OUT=${1:?usage: handoff.sh <outdir> [part_dir]}
 [ -d "$OUT" ] || { echo "no such outdir: $OUT" >&2; exit 2; }
+# Canonicalize OUT so handoff.txt records the exact absolute outdir matching QUAL_MANIFEST,
+# send.sh, and next_action.py regardless of whether the caller passed a relative path.
+OUT=$(readlink -f "$OUT") || { echo "could not resolve outdir: $OUT" >&2; exit 2; }
 # Stop before truncating a trace or invalidating the handoff we are preserving for review.
 _scope=$(python3 "$(dirname "$(readlink -f "$0")")/../plate_scope.py" check "$OUT") || exit 18
 printf '%s\n' "$_scope"
@@ -573,6 +576,17 @@ echo "verify-slice verdict: $vs"
 if [ "$vs" != "PASS" ]; then
     echo "  BLOCK: deterministic slice checks are not overridable at handoff/send."
     slice_gate=1
+fi
+if have "$OUT/island_check.txt" && grep -q 'WARN' "$OUT/island_check.txt" 2>/dev/null; then
+    echo "ADVISORY overhang/island check ($OUT/island_check.txt):"
+    head -n 8 "$OUT/island_check.txt" | sed 's/^/  /'
+fi
+if have "$OUT/slice_meta.json" && have "$OUT/plate_parts.txt"; then
+    _nparts=$(grep -c '\S' "$OUT/plate_parts.txt" 2>/dev/null || echo 0)
+    if [ "${_nparts:-0}" -gt 1 ] && ! python3 -c 'import json, sys
+sys.exit(0 if json.load(open(sys.argv[1])).get("object_labels") else 1)' "$OUT/slice_meta.json" 2>/dev/null; then
+        echo "ADVISORY per-object cancel: plate has ${_nparts} parts without --label-pieces (re-slice with --label-pieces to cancel pieces individually)."
+    fi
 fi
 
 # --- what changed since the last version that PASSED -------------------------------------------

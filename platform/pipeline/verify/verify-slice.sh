@@ -140,6 +140,22 @@ if [ -f "$OUT/plate_1.gcode" ]; then
     gate_allows SUPPORT_RESULT "$s" || hard=1
 fi
 
+# 6b) advisory perimeter/overhang anchor check: catches mid-air perimeter starts and unsupported
+# horizontal ledges (e.g. KC1's 7.5 mm K10 pull tab and 4.2 mm FB rim corner) that pass support
+# intent checks when --support=none is requested. Advisory only (intentional bridges may appear),
+# persisted to island_check.txt so handoff.sh and review_packet.py surface it before approval.
+if [ -f "$OUT/plate_1.gcode" ]; then
+    ic=$(python3 "$HERE/island_check.py" --perimeters "$OUT/plate_1.gcode" 2>&1)
+    ic_rc=$?
+    printf '%s\n' "$ic" > "$OUT/island_check.txt" 2>/dev/null || true
+    if [ "$ic_rc" -eq 0 ]; then
+        echo "island/overhang: $(echo "$ic" | tail -n 1)"
+    else
+        echo "island/overhang (ADVISORY WARN — inspect before approving supportless print):"
+        echo "$ic" | head -n 12 | sed 's/^/  /'
+    fi
+fi
+
 # Piece labels: only when the slice asked for them (slice.sh --label-pieces records the map in
 # slice_meta.json). Read back from the final G-code, after every hook: each piece named, every
 # model move under its own piece's label, and every block skippable by the firmware's own rule.

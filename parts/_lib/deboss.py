@@ -46,8 +46,8 @@ def deboss(solid, label, z_face, y=3.5, size=5.0, depth=0.8):
     return solid.cut(cutter)
 
 
-def _assert_on_face(solid, cutter, label, tol=0.05):
-    """The glyph must sit entirely ON the face it marks (rule R8)."""
+def _assert_on_face(solid, cutter, label, z_face=None, effective_depth=None, face="bottom", tol=0.05):
+    """The glyph must sit entirely ON the face it marks, on the right side (rule R8)."""
     inside = intersection(solid, cutter)
     if volume(inside) <= 1e-9:
         raise RuntimeError("label %r misses the part entirely — check x/y/z_face" % label)
@@ -62,11 +62,37 @@ def _assert_on_face(solid, cutter, label, tol=0.05):
             "x %.1f..%.1f y %.1f..%.1f lands on material."
             % (label, ", ".join("%s %.2fmm" % (k, -v) for k, v in bad.items()),
                cb.xmin, cb.xmax, cb.ymin, cb.ymax, ib.xmin, ib.xmax, ib.ymin, ib.ymax))
+    if z_face is not None and effective_depth is not None:
+        if face == "bottom":
+            if ib.zmax < z_face + effective_depth - tol:
+                if ib.zmin < z_face - tol:
+                    raise RuntimeError(
+                        "label %r called with face='bottom' (mirrored, cuts +Z) on a top/upward "
+                        "face at z_face=%.2f — cut only hit z %.2f..%.2f instead of %.2f..%.2f "
+                        "(prints shallow and MIRRORED). Pass face='top' for an unmirrored "
+                        "top-face deboss."
+                        % (label, z_face, ib.zmin, ib.zmax, z_face, z_face + effective_depth))
+                raise RuntimeError(
+                    "label %r is TOO SHALLOW on bottom face z_face=%.2f — cut only reached "
+                    "z %.2f..%.2f (expected >= %.2f)."
+                    % (label, z_face, ib.zmin, ib.zmax, z_face + effective_depth))
+        elif face == "top":
+            if ib.zmin > z_face - effective_depth + tol:
+                if ib.zmax > z_face + tol:
+                    raise RuntimeError(
+                        "label %r called with face='top' (unmirrored, cuts -Z) on a bottom/downward "
+                        "face at z_face=%.2f — cut only hit z %.2f..%.2f instead of %.2f..%.2f. "
+                        "Pass face='bottom' for a mirrored bed-face deboss."
+                        % (label, z_face, ib.zmin, ib.zmax, z_face - effective_depth, z_face))
+                raise RuntimeError(
+                    "label %r is TOO SHALLOW on top face z_face=%.2f — cut only reached "
+                    "z %.2f..%.2f (expected <= %.2f)."
+                    % (label, z_face, ib.zmin, ib.zmax, z_face - effective_depth))
 
 
 def legible_deboss(solid, label, z_face, y=4.0, x=0.0, size=None, effective_depth=None,
-                    font="DejaVu Sans", kind=None, strict=True):
-    """Physically qualified high-legibility bed-face identifier — registry sample **LD6**.
+                    font="DejaVu Sans", kind=None, strict=True, face="bottom"):
+    """Physically qualified high-legibility identifier — registry sample **LD6**.
 
     The size/depth/weight defaults are NOT style choices and are NOT owned by this function: they
     come from `joints.SAMPLES["LD6"]`, qualified on Core One / PLA / 0.4 / 0.20. The counter-
@@ -77,27 +103,41 @@ def legible_deboss(solid, label, z_face, y=4.0, x=0.0, size=None, effective_dept
     but you are then off a qualified sample and owe a label coupon, exactly as with any other
     off-registry fit. Nothing here silently shrinks on your behalf.
 
+    `face` controls cut direction and mirroring:
+    - `face="bottom"` (default): bed-facing surface — mirrors glyphs in XZ and cuts upward
+      from `z_face - 0.2` to `z_face + effective_depth`.
+    - `face="top"`: upward-facing surface — unmirrored (reads right-way-round from +Z) and cuts
+      downward from `z_face + 0.2` to `z_face - effective_depth`.
+
     `x` places the glyph along the face. It defaults to 0, which is only the centre for a part
     modelled symmetrically about the origin — a rod built from x=0 to x=L has its centre at L/2,
     and leaving x at 0 hangs half the label off the end.
 
-    CLIPPING IS NOW A BUILD-TIME FAILURE (`strict`). Rule R8 has been prose since the first
-    incident and parts kept coming off the bed with unreadable IDs — bottle gauges, VC gauges, VD
-    males, and on 2026-07-30 the tower rods, a print Justin had to stop. The check intersects the
-    glyph cutter with the solid and requires the result to keep the cutter's full XY extent: if
-    any part of the text overhangs the face, the intersection is smaller and this raises. Prose
-    did not stop it four times; a check does.
+    CLIPPING AND WRONG-SIDE MIRRORING ARE BUILD-TIME FAILURES (`strict`). Rule R8 has been prose
+    since the first incident and parts kept coming off the bed with unreadable IDs — bottle gauges,
+    VC gauges, VD males, tower rods, and on 2026-12-01 KC1's K10/K15/K20 pull tabs where a bottom-
+    face call on `top_z` passed XY containment on the 0.2mm lead-in and printed backwards. The
+    check intersects the glyph cutter with the solid and requires full XY containment AND full
+    recess depth into the declared side of `z_face`.
     """
+    if face not in ("bottom", "top"):
+        raise ValueError("face must be 'bottom' or 'top', got %r" % (face,))
     _m = LD6.measures
     size = _m["size"] if size is None else size
     effective_depth = _m["effective_depth"] if effective_depth is None else effective_depth
     kind = _m["weight"] if kind is None else kind
-    txt = (cq.Workplane("XY").workplane(offset=-0.2)
-           .text(label, size, effective_depth+0.2, combine=False,
-                 halign="center", valign="center", font=font, kind=kind))
-    cutter = txt.val().mirror("XZ").translate(cq.Vector(x, y, z_face))
+    if face == "bottom":
+        txt = (cq.Workplane("XY").workplane(offset=-0.2)
+               .text(label, size, effective_depth + 0.2, combine=False,
+                     halign="center", valign="center", font=font, kind=kind))
+        cutter = txt.val().mirror("XZ").translate(cq.Vector(x, y, z_face))
+    else:
+        txt = (cq.Workplane("XY").workplane(offset=-effective_depth)
+               .text(label, size, effective_depth + 0.2, combine=False,
+                     halign="center", valign="center", font=font, kind=kind))
+        cutter = txt.val().translate(cq.Vector(x, y, z_face))
     if strict:
-        _assert_on_face(solid, cutter, label)
+        _assert_on_face(solid, cutter, label, z_face=z_face, effective_depth=effective_depth, face=face)
     return solid.cut(cutter)
 
 
