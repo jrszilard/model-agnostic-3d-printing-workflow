@@ -79,7 +79,7 @@ platform/pipeline/verify/verify.sh examples/cable-clip
 
 ### 3. Query structured print evidence locally (optional, zero-LLM)
 
-Every consumer repository can build a disposable, git-ignored SQLite + FTS5 index (`.cache/evidence.db`) across its `parts/**/spec.yaml`, `parts/**/qa/**/*.yaml`, `research/results/measurements.csv`, `build/**/sent.json`, and optional notes/photos — letting any agent query prior physical fits and clearances conditioned on printer and material without grepping transcripts:
+Every consumer repository can build a disposable, git-ignored SQLite + FTS5 index (`.cache/evidence.db`) across its `parts/**/spec.yaml`, `parts/**/qa/**/*.yaml`, `research/results/measurements.csv`, `build/**/sent.json`, and optional notes/photos — letting any agent query prior physical fits and clearances conditioned on printer and material without grepping transcripts (architecture inspired by Arjun Kumar / Hatchery's [*"The Bitter Lesson for Agent Memory"*](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory)):
 
 ```bash
 # Sync incrementally and search prior PETG snap-fit tests (excludes retired printers by default)

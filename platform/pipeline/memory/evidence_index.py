@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Deterministic SQLite + FTS5 derived index over lossless 3D-printing workflow records.
 
+Architecture inspired by Arjun Kumar / Hatchery's "The Bitter Lesson for Agent Memory":
+https://hatchery.build/blog/the-bitter-lesson-for-agent-memory
+
 Indexes files on disk into a disposable, git-ignored SQLite database:
   - parts/**/spec.yaml               -> parts
   - parts/**/qa/**/*.yaml            -> print_evidence (+ print_evidence_fts)

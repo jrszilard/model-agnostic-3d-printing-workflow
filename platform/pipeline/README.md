@@ -495,7 +495,8 @@ Strictly advisory (`platform/AGENTS.md` Rule #8); never overrides a failed deter
 human approval.
 
 ## Evidence memory index (`memory/evidence_index.py` & `memory/evidence_query.py`)
-Deterministic, zero-LLM SQLite + FTS5 index over a consumer repo's plain-text structured evidence:
+Deterministic, zero-LLM SQLite + FTS5 index over a consumer repo's plain-text structured evidence
+(inspired by Arjun Kumar / Hatchery's [*"The Bitter Lesson for Agent Memory"*](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory)):
 `parts/**/spec.yaml`, `parts/**/qa/**/*.yaml`, `research/results/measurements.csv`,
 `build/**/sent.json`, `parts/**/README.md`, and optional `--notes-dir` / `--photos` JSONL inputs.
 The derived database lives git-ignored under `.cache/evidence.db` and refreshes incrementally by
