@@ -135,7 +135,7 @@ def _pick(part_dir, sub, ext):
 
 
 def declared_primaries(spec_path):
-    """-> ({key: value}, error_or_None) for the primary keys this spec actually sets."""
+    """-> ({key: value}, geometry_kind, error_or_None) for the primary keys this spec actually sets."""
     import yaml
     # libyaml when the build has it: 177 ms -> 15.9 ms over this repo's 19 specs (re-measured
     # 2026-09-04), identical parse on every one and the same ParserError on a malformed spec.
@@ -145,10 +145,11 @@ def declared_primaries(spec_path):
         with open(spec_path, encoding="utf-8") as stream:
             spec = yaml.load(stream, Loader=loader) or {}
     except (OSError, yaml.YAMLError) as exc:
-        return {}, "%s: cannot read spec: %s" % (spec_path, exc)
+        return {}, "brep", "%s: cannot read spec: %s" % (spec_path, exc)
     if not isinstance(spec, dict):
-        return {}, "%s: spec is not a mapping" % spec_path
-    return {k: spec[k] for k in PRIMARY_KEYS if spec.get(k) is not None}, None
+        return {}, "brep", "%s: spec is not a mapping" % spec_path
+    kind = spec.get("geometry_kind", "brep") or "brep"
+    return {k: spec[k] for k in PRIMARY_KEYS if spec.get(k) is not None}, kind, None
 
 
 def git_toplevel(root):
@@ -218,7 +219,7 @@ def evaluate(root=None):
     specs = find_specs(root)
     rows, errors, undeclared = [], [], 0
     for spec_path in specs:
-        declared, err = declared_primaries(spec_path)
+        declared, kind, err = declared_primaries(spec_path)
         if err:
             errors.append(err)
             continue
@@ -228,6 +229,8 @@ def evaluate(root=None):
             if key in declared:
                 row, err = _resolve_declared(spec_path, key, declared[key], top)
             else:
+                if kind == "implicit-mesh" and key == "primary_step":
+                    continue
                 picked = _pick(os.path.dirname(spec_path), sub, ext)
                 if picked is None:
                     continue                    # nothing exported yet: A1's exit 14 owns that

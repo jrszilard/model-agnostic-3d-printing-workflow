@@ -481,7 +481,12 @@ EOF
             brep=1
             brep_todo "platform/pipeline/verify/verify.sh $_pd"
         else
-            echo "  ── $(basename "$_pd"): $_vd  ·  STEP $(stamp_get "$_vs" step)  sha $(stamp_get "$_vs" sha256 | cut -c1-12)"
+            _gk=$(stamp_get "$_vs" geometry_kind)
+            if [ "$_gk" = implicit-mesh ]; then
+                echo "  ── $(basename "$_pd"): $_vd  ·  IMPLICIT-MESH $(stamp_get "$_vs" source)  sha $(stamp_get "$_vs" sha256 | cut -c1-12)"
+            else
+                echo "  ── $(basename "$_pd"): $_vd  ·  STEP $(stamp_get "$_vs" step)  sha $(stamp_get "$_vs" sha256 | cut -c1-12)"
+            fi
             echo "        recorded by verify.sh at $(stamp_get "$_vs" version)"
             case "$_vd" in
                 PASS) ;;

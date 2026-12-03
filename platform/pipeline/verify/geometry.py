@@ -9,6 +9,7 @@ for changed files. Deterministic/advisory classification remains in spec_check.
 import os
 import Part
 import Mesh
+from spec_check import geometry_kind_of
 
 
 _STEP_SHAPES = {}
@@ -39,9 +40,15 @@ def _pick(part_dir, sub, ext):
 
 
 def cad_integrity(part_dir, spec):
+    kind = geometry_kind_of(spec)
+    stl = spec.get("primary_stl") and os.path.join(part_dir, spec["primary_stl"]) or _pick(part_dir, "stl", ".stl")
+    if kind == "implicit-mesh":
+        import mesh_verify
+        step = spec.get("primary_step") and os.path.join(part_dir, spec["primary_step"]) or None
+        info = mesh_verify.analyze_mesh(stl)
+        return info["checks"], step, stl
     checks = {}
     step = spec.get("primary_step") and os.path.join(part_dir, spec["primary_step"]) or _pick(part_dir, "step", ".step")
-    stl = spec.get("primary_stl") and os.path.join(part_dir, spec["primary_stl"]) or _pick(part_dir, "stl", ".stl")
     have_step = bool(step and os.path.exists(step))
     checks["step_present"] = have_step        # advisory: OpenSCAD-only parts cannot export STEP
     if have_step:

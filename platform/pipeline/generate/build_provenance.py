@@ -34,7 +34,7 @@ def load_spec(part):
 
 def tool_files():
     return [HERE / name for name in ("build.sh", "build_provenance.py", "c14n_stl.py", "c14n_step.py")] \
-        + [HERE.parent / "verify/source_scope.py"]
+        + [HERE.parent / "verify/source_scope.py", HERE.parent / "verify/mesh_verify.py"]
 
 
 def tools_snapshot(root):
@@ -43,7 +43,7 @@ def tools_snapshot(root):
 
 def environment():
     versions = {}
-    for package in ("cadquery", "cadquery-ocp", "numpy", "PyYAML"):
+    for package in ("cadquery", "cadquery-ocp", "numpy", "scipy", "scikit-image", "PyYAML"):
         try:
             versions[package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
@@ -242,11 +242,25 @@ def run(source, out):
             subprocess.run([sys.executable, str(HERE / "c14n_stl.py"), str(p)], check=True)
     if build_inputs(root, part, load_spec(part)) != inputs:
         raise ValueError("source/dependency changed while generator ran; refusing provenance")
-    import cadquery as cq
-    step = cq.importers.importStep(str(part / spec["primary_step"])).val()
-    count = len(step.Solids())
-    if count < 1 or not step.isValid():
-        raise ValueError("exported STEP is empty or invalid")
+    kind = spec.get("geometry_kind", "brep") or "brep"
+    if kind == "implicit-mesh":
+        import mesh_verify
+        info = mesh_verify.analyze_mesh(str(part / spec["primary_stl"]))
+        checks = info["checks"]
+        failed = [k for k in ("stl_present", "mesh_finite", "mesh_closed",
+                              "mesh_manifold", "mesh_oriented", "mesh_positive_volume")
+                  if not checks.get(k)]
+        if failed:
+            raise ValueError("exported implicit-mesh STL failed integrity checks: " + ", ".join(failed))
+        count = int(info["scalars"]["solids"])
+        if count < 1:
+            raise ValueError("exported implicit-mesh STL has no solid components")
+    else:
+        import cadquery as cq
+        step = cq.importers.importStep(str(part / spec["primary_step"])).val()
+        count = len(step.Solids())
+        if count < 1 or not step.isValid():
+            raise ValueError("exported STEP is empty or invalid")
     record = {"schema": 1, "owner_root": str(root), "part": str(part.relative_to(root)),
               "source": str(source.relative_to(root)), "inputs": inputs,
               "interpreter": interpreter, "outputs": {

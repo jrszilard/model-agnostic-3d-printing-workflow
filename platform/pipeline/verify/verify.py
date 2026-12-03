@@ -16,11 +16,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml
 import Part, Mesh
 from FreeCAD import Vector
-from spec_check import evaluate, evaluate_cad, bbox_divergence, STEP_STL_TOL_MM
+from spec_check import (evaluate, evaluate_cad, bbox_divergence, STEP_STL_TOL_MM,
+                        geometry_kind_of)
 from fastener_check import evaluate_fasteners
 from joint_check import evaluate_joints
 from fitcore_check import evaluate_fit_core
 from probe_check import evaluate_probes, requires_probes
+import mesh_verify
 
 
 # One cache shared by all read sites; no registry imports in the geometry API.
@@ -72,6 +74,8 @@ def _measure(part_dir, rec):
         bb = Mesh.Mesh(path).BoundBox
         return {"x": bb.XLength, "y": bb.YLength, "z": bb.ZLength}[rec["axis"]], None
     if rec["method"] == "slice":
+        if path.lower().endswith(".stl"):
+            return mesh_verify.slice_extent(path, rec["axis"], rec["at"], rec.get("ring", "outer"))
         shp = _read_step(path)
         nvec = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[rec["axis"]]
         wires = shp.slice(Vector(*nvec), rec["at"])
@@ -105,13 +109,17 @@ def _probe_region_shape(region, step):
     return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, Vector(x0, y0, z0))
 
 
-def evaluate_spec_probes(part_dir, probes, step):
-    """Score a spec's probes against the exported STEP. verify-side; probe_check.py is pure.
+def evaluate_spec_probes(part_dir, probes, step, stl=None, geometry_kind="brep"):
+    """Score a spec's probes against the exported solid. verify-side; probe_check.py is pure.
 
-    A region is a box. `inside` means the region's full volume is inside the solid; `outside`
-    means its full volume is outside. `clear` means no solid occupies two regions' overlap. `spans_axis`
-    is the thin-section check (the tapered-wall incident). A probe that cannot answer is FAIL.
+    For `brep` (default), probes run against the exported STEP via OCCT. For `implicit-mesh`,
+    probes run deterministically against the exported watertight STL via mesh_verify.py.
     """
+    if geometry_kind == "implicit-mesh":
+        if probes is not None and not isinstance(probes, list):
+            return evaluate_probes(probes, {})
+        geometry = mesh_verify.evaluate_mesh_probes(stl, probes)
+        return evaluate_probes(probes, geometry)
     geometry = {}
     shape = None
     if step and os.path.exists(step):
@@ -178,7 +186,7 @@ def evaluate_spec_probes(part_dir, probes, step):
     return evaluate_probes(probes, geometry)
 
 
-def observe(part_dir, step, stl):
+def observe(part_dir, step, stl, geometry_kind="brep"):
     """The OBSERVE step: exact kernel scalars, and the two exports checked against each other.
 
     Nothing in this pipeline compared a part's STEP against its own STL, which is how
@@ -186,11 +194,14 @@ def observe(part_dir, step, stl):
     archival master does not describe the thing that was printed and fitted. This is ~30 lines and
     catches that class on every verify.
 
-    The scalars are the published feedback channel, not an invention: Embodied CAD grounds its
-    agent on exactly these fields from FreeCAD's kernel, and CADSmith's Judge consumes the same
-    list from OpenCASCADE. Emitting them here is what a model critique would later read.
+    For `implicit-mesh` parts (no STEP), emits exact triangle-mesh scalars from mesh_verify.py.
     """
     report = {"scalars": None, "divergence": None, "agree": None}
+    if geometry_kind == "implicit-mesh":
+        if stl and os.path.exists(stl):
+            info = mesh_verify.analyze_mesh(stl)
+            report["scalars"] = info["scalars"]
+        return report
     if not (step and os.path.exists(step)):
         return report
     shp = _read_step(step)
@@ -216,6 +227,14 @@ def observe(part_dir, step, stl):
 def main(part_dir):
     with open(os.path.join(part_dir, "spec.yaml")) as stream:
         spec = yaml.safe_load(stream)
+    try:
+        kind = geometry_kind_of(spec)
+    except ValueError as exc:
+        print("\n=== verify: %s ===" % spec.get("part_id", part_dir))
+        print("  [FAIL] %s" % exc)
+        print("VERIFY_RESULT: FAIL")
+        sys.stdout.flush()
+        return 1
     dims = spec.get("dimensions", [])
     measured, notes = {}, {}
     for d in dims:
@@ -231,14 +250,18 @@ def main(part_dir):
     joints = evaluate_joints(spec.get("joints"))
     fitcore = evaluate_fit_core(spec.get("fit_core"))
     cad, step, stl = cad_integrity(part_dir, spec)
-    probes = evaluate_spec_probes(part_dir, spec.get("probes"), step)
-    obs = observe(part_dir, step, stl)
+    probes = evaluate_spec_probes(part_dir, spec.get("probes"), step, stl=stl, geometry_kind=kind)
+    obs = observe(part_dir, step, stl, geometry_kind=kind)
 
     print("\n=== verify: %s ===" % spec.get("part_id", part_dir))
+    print("geometry kind: %s" % kind)
     print("primary STEP: %s" % (os.path.relpath(step, part_dir) if step else "(none)"))
     print("primary STL:  %s" % (os.path.relpath(stl, part_dir) if stl else "(none)"))
-    print("\nCAD integrity (B-rep kernel facts BLOCK; mesh/topology heuristics WARN):")
-    cadrep = evaluate_cad(cad)
+    if kind == "implicit-mesh":
+        print("\nCAD integrity (deterministic implicit-mesh facts BLOCK; component count WARNS):")
+    else:
+        print("\nCAD integrity (B-rep kernel facts BLOCK; mesh/topology heuristics WARN):")
+    cadrep = evaluate_cad(cad, geometry_kind=kind)
     cad_ok = cadrep["passed"]
     for k in sorted(cadrep["hard"]):
         print("  [%s] %s" % ("PASS" if cadrep["hard"][k] else "FAIL", k))
@@ -246,8 +269,11 @@ def main(part_dir):
         v = cadrep["advisory"][k]
         print("  [%s] %s" % ("ok  " if v else "WARN", k))
     if not cadrep["proven"]:
-        print("  [NOTE] no STEP export — B-rep validity is UNPROVEN, not passed. "
-              "The verdict below rests on the spec and the mesh alone.")
+        if kind == "implicit-mesh":
+            print("  [FAIL] missing or unreadable STL — implicit-mesh validity could not be proven.")
+        else:
+            print("  [NOTE] no STEP export — B-rep validity is UNPROVEN, not passed. "
+                  "The verdict below rests on the spec and the mesh alone.")
     if obs["scalars"]:
         sc = obs["scalars"]
         print("\nObserved solid (exact kernel scalars — the feedback channel, informational):")

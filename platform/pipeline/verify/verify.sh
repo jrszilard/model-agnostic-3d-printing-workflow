@@ -49,16 +49,28 @@ if [ -n "$PART_ABS" ] && [ -d "$PART_ABS" ]; then
     # Ask verify.py which STEP it resolved rather than re-deriving it here: it picks
     # spec.primary_step, else the first non-coupon file in step/ (verify.py:125), and a second
     # implementation of that rule would drift from the one that produced the verdict.
+    _kind=$(printf '%s\n' "$_report" | sed -n 's/^geometry kind: //p' | head -1)
+    [ -n "$_kind" ] || _kind=brep
     _step_rel=$(printf '%s\n' "$_report" | sed -n 's/^primary STEP: //p' | head -1)
     _step=""
     case "$_step_rel" in ""|"(none)") _step_rel="(none)";; *) _step="$PART_ABS/$_step_rel";; esac
-    # UNPROVEN is verify.py's own word (verify.py:307-309) for "no STEP export, so B-rep validity
-    # was never tested" — it is not a pass. An OpenSCAD-only part has no B-rep to validate, and per
-    # Justin's 2026-09-03 directive that blocks the handoff rather than being grandfathered.
+    _stl_rel=$(printf '%s\n' "$_report" | sed -n 's/^primary STL:  //p' | head -1)
+    _stl=""
+    case "$_stl_rel" in ""|"(none)") _stl_rel="(none)";; *) _stl="$PART_ABS/$_stl_rel";; esac
+    # UNPROVEN is verify.py's own word for "no STEP export, so B-rep validity was never tested"
+    # — it is not a pass. An OpenSCAD-only part has no B-rep to validate, and per Justin's
+    # 2026-09-03 directive that blocks the handoff rather than being grandfathered.
+    # Parts explicitly declaring `geometry_kind: implicit-mesh` are instead bound to their primary
+    # STL and proven by deterministic topological/geometric mesh checks + mesh probes.
     # ERROR is separate on purpose: freecadcmd not producing a verdict at all is not a FAIL verdict.
     _announced=$(gate_verdict VERIFY_RESULT "$_report")
     if [ -z "$_announced" ]; then _verdict=ERROR
     elif [ "$rc" != 0 ]; then _verdict=FAIL
+    elif [ "$_kind" = implicit-mesh ]; then
+        if [ -z "$_stl" ] || [ ! -f "$_stl" ]; then _verdict=UNPROVEN
+        elif [ "$_announced" = DEBT ]; then _verdict=DEBT
+        else _verdict=PASS
+        fi
     elif [ -z "$_step" ] || [ ! -f "$_step" ]; then _verdict=UNPROVEN
     # Order matters: no STEP is checked FIRST, so a part with declared debt and no B-rep to validate
     # is still UNPROVEN. Debt is a statement about one nominal, never a substitute for having looked
@@ -109,8 +121,15 @@ if [ -n "$PART_ABS" ] && [ -d "$PART_ABS" ]; then
     # <version>", so run from the wrong tree it attributes the verdict to a branch and sha that
     # never saw the part: observed 2026-09-04 stamping "rev/balloon-clip@13bd9f0" onto a part under
     # /tmp that is in no repository at all. Everything else here is already an absolute path.
-    ( cd "$PART_ABS" && write_stamp "$PART_ABS/verify.stamp" "$_step" \
-        "verdict=$_verdict" "step=$_step_rel" "stls=${#_rows[@]}" ${_rows[@]+"${_rows[@]}"} )
+    _bind_artifact="$_step"
+    _extra_stamp=()
+    if [ "$_kind" = implicit-mesh ]; then
+        _bind_artifact="$_stl"
+        _extra_stamp+=("geometry_kind=implicit-mesh")
+    fi
+    ( cd "$PART_ABS" && write_stamp "$PART_ABS/verify.stamp" "$_bind_artifact" \
+        "verdict=$_verdict" "step=$_step_rel" ${_extra_stamp[@]+"${_extra_stamp[@]}"} \
+        "stls=${#_rows[@]}" ${_rows[@]+"${_rows[@]}"} )
     echo "verdict recorded: $_verdict  ->  $PART_ABS/verify.stamp"
 fi
 

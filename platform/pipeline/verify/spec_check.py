@@ -8,22 +8,60 @@ from dim_provenance import evaluate_provenance, evaluate_reference
 # OCCT either reports the shape valid, its solids closed and its faces sound, or it does not.
 CAD_HARD = ("step_valid", "closed", "no_bad_faces")
 
+# Explicit opt-in geometry kind for equation/SDF-generated triangle meshes (`geometry_kind:
+# implicit-mesh` in spec.yaml) that have no B-rep STEP by construction. Every check here is an
+# exact topological/geometric fact over the exported STL's triangles (mesh_verify.py):
+#   stl_present · mesh_finite · mesh_closed · mesh_manifold · mesh_oriented · mesh_positive_volume
+# Normal parts default to `brep` and keep the strict STEP gate (no STEP -> UNPROVEN -> exit 14).
+GEOMETRY_KINDS = ("brep", "implicit-mesh")
+CAD_HARD_MESH = (
+    "stl_present",
+    "mesh_finite",
+    "mesh_closed",
+    "mesh_manifold",
+    "mesh_oriented",
+    "mesh_positive_volume",
+)
+
+
+def geometry_kind_of(spec):
+    """Return validated geometry kind ('brep' default, or 'implicit-mesh'). Fail closed on typos."""
+    raw = (spec or {}).get("geometry_kind", "brep")
+    if raw is None:
+        return "brep"
+    if not isinstance(raw, str) or raw not in GEOMETRY_KINDS:
+        raise ValueError(
+            "geometry_kind must be one of %s (got %r)" % (", ".join(GEOMETRY_KINDS), raw)
+        )
+    return raw
+
+
 # Everything else is advisory ON PURPOSE, and each for its own reason:
-#   single_solid           — a legitimate multi-part export has one solid per part
-#                            (iris-circle-jig 11, photo-calibration-corner 89).
-#   manifold /             — mesh heuristics. This project's hand-rolled twist-extruded threads
-#   no_self_intersection     are self-intersecting by construction and print fine; see
+#   single_solid /         — a legitimate multi-part export has one solid/component per part
+#   single_component         (iris-circle-jig 11, photo-calibration-corner 89).
+#   manifold /             — mesh heuristics on B-rep parts. This project's hand-rolled twist-extruded
+#   no_self_intersection     threads are self-intersecting by construction and print fine; see
 #                            mesh_check.py's header and parts/tools/radius-gauge/README.md.
-#   step_present           — three parts are OpenSCAD-only and cannot export STEP at all.
+#   step_present           — three legacy parts are OpenSCAD-only and cannot export STEP at all.
 
 
-def evaluate_cad(checks):
+def evaluate_cad(checks, geometry_kind="brep"):
     """Split raw CAD integrity checks into the blocking set and the advisory set.
 
     `passed` is the verdict: it depends ONLY on the hard set. `proven` is false when there is no
-    STEP to check — the hard set is then vacuously true, which is not the same as proven, and the
-    report must say so rather than printing a bare PASS.
+    primary solid to check — for `brep`, no STEP means the hard set is vacuously true, which is
+    not the same as proven, and the report must say so rather than printing a bare PASS.
+    For `implicit-mesh`, all six deterministic STL checks are required and blocking.
     """
+    if geometry_kind not in GEOMETRY_KINDS:
+        raise ValueError("unknown geometry_kind: %r" % (geometry_kind,))
+    if geometry_kind == "implicit-mesh":
+        hard = {k: checks[k] for k in CAD_HARD_MESH if k in checks}
+        advisory = {k: v for k, v in checks.items() if k not in CAD_HARD_MESH}
+        complete = len(hard) == len(CAD_HARD_MESH) and bool(checks.get("stl_present"))
+        return {"hard": hard, "advisory": advisory,
+                "passed": bool(complete) and all(hard.values()),
+                "proven": bool(complete)}
     hard = {k: v for k, v in checks.items() if k in CAD_HARD}
     advisory = {k: v for k, v in checks.items() if k not in CAD_HARD}
     # A part with NO artifact at all — no STEP and no STL — must not pass. Before the split the

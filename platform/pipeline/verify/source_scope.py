@@ -160,19 +160,37 @@ def assert_committed(root, rows):
 
 
 def outputs(part, spec):
-    names = [spec.get("primary_stl"), spec.get("primary_step")]
+    kind = spec.get("geometry_kind", "brep") or "brep"
+    if kind not in ("brep", "implicit-mesh"):
+        raise ValueError(f"unsupported geometry_kind: {kind!r}")
     extra = (spec.get("build") or {}).get("outputs", [])
     if not isinstance(extra, list):
         raise ValueError("build.outputs must be a list")
-    names += extra
-    if not all(isinstance(p, str) and p for p in names):
-        raise ValueError("build provenance requires explicit primary_stl and primary_step")
+    if kind == "implicit-mesh":
+        p_stl = spec.get("primary_stl")
+        if not isinstance(p_stl, str) or not p_stl:
+            raise ValueError("implicit-mesh build provenance requires explicit primary_stl")
+        if not p_stl.endswith(".stl"):
+            raise ValueError("primary_stl must name a .stl export")
+        names = [p_stl]
+        if spec.get("primary_step") is not None:
+            p_step = spec.get("primary_step")
+            if not isinstance(p_step, str) or not p_step.endswith(".step"):
+                raise ValueError("primary_step must name a .step export")
+            names.append(p_step)
+        names += extra
+        if not all(isinstance(p, str) and p for p in names):
+            raise ValueError("build.outputs entries must be non-empty paths")
+    else:
+        names = [spec.get("primary_stl"), spec.get("primary_step")] + extra
+        if not all(isinstance(p, str) and p for p in names):
+            raise ValueError("build provenance requires explicit primary_stl and primary_step")
+        if not names[0].endswith(".stl") or not names[1].endswith(".step"):
+            raise ValueError("primary_stl/primary_step must name .stl/.step exports")
     result = [local_path(part, name, exists=False) for name in dict.fromkeys(names)]
     for p in result:
         if p.is_relative_to(part / "src") or p.name in {"spec.yaml", "prepare.yaml", ".gitignore"}:
             raise ValueError(f"generator output cannot overwrite its source/contract: {p}")
-    if not names[0].endswith(".stl") or not names[1].endswith(".step"):
-        raise ValueError("primary_stl/primary_step must name .stl/.step exports")
     return result
 
 
