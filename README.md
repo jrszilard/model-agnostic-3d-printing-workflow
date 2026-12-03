@@ -49,7 +49,7 @@ git clone https://github.com/jrszilard/model-agnostic-3d-printing-workflow.git
 ../model-agnostic-3d-printing-workflow/scripts/init-consumer.sh /path/to/your-parts-repo
 ```
 
-That creates `platform.consumer.yaml`, `PLATFORM_VERSION`, and thin `scripts/platform/*.sh` wrappers (`prepare.sh`, `build.sh`, `render.sh`, `verify.sh`, `slice.sh`, `verify-slice.sh`, `handoff.sh`, `qualification.sh`, `next-action.sh`, `plate-inventory.sh`, `plate-scope.sh`, `send.sh`). See [`docs/consumer-contract.md`](docs/consumer-contract.md).
+That creates `platform.consumer.yaml`, `PLATFORM_VERSION`, and thin `scripts/platform/*.sh` wrappers (`prepare.sh`, `build.sh`, `render.sh`, `verify.sh`, `iterate.sh`, `review-packet.sh`, `evidence-memory.sh`, `slice.sh`, `verify-slice.sh`, `handoff.sh`, `qualification.sh`, `next-action.sh`, `plate-inventory.sh`, `plate-scope.sh`, `send.sh`). See [`docs/consumer-contract.md`](docs/consumer-contract.md).
 
 ## Quickstart
 
@@ -77,7 +77,19 @@ platform/pipeline/generate/build.sh examples/cable-clip/src/cable-clip.py exampl
 platform/pipeline/verify/verify.sh examples/cable-clip
 ```
 
-### 3. Configure a printer (optional, outside the repo)
+### 3. Query structured print evidence locally (optional, zero-LLM)
+
+Every consumer repository can build a disposable, git-ignored SQLite + FTS5 index (`.cache/evidence.db`) across its `parts/**/spec.yaml`, `parts/**/qa/**/*.yaml`, `research/results/measurements.csv`, `build/**/sent.json`, and optional notes/photos — letting any agent query prior physical fits and clearances conditioned on printer and material without grepping transcripts:
+
+```bash
+# Sync incrementally and search prior PETG snap-fit tests (excludes retired printers by default)
+scripts/platform/evidence-memory.sh search "snap clearance" --material PETG --printer core-one
+
+# Run a strictly read-only SQLite SELECT over structured print evidence
+scripts/platform/evidence-memory.sh sql "SELECT date, part_id, material, reading FROM print_evidence ORDER BY date DESC LIMIT 10"
+```
+
+### 4. Configure a printer (optional, outside the repo)
 
 Copy `prusalink.env.example` to `~/.config/3d-printing-workflow/prusalink.env` (or point `PRUSALINK_ENV` at your own file outside git). Never commit real printer credentials.
 
@@ -97,7 +109,11 @@ $EDITOR ~/.config/3d-printing-workflow/prusalink.env
 | `platform/pipeline/gates.txt` & `gates.py` | Machine-checked gate & exit-code registry (`gates.py list`, `gates.py exit 15`) |
 | `platform/pipeline/plate_inventory.py` | Requested-vs-3MF-vs-G-code per-ID piece count verification |
 | `platform/pipeline/plate_scope.py` | Explicit scope-hold marker when a ready plate does not match the current brief |
-| `platform/pipeline/{generate,preview,verify,slice,handoff,send,prepare}/` | End-to-end deterministic pipeline stages |
+| `platform/pipeline/iterate.py` & `iterate.sh` | Single-command `build → verify → render → labelmap` loop with `spec_lock` drift guard & 2-strike `ESCALATE` |
+| `platform/pipeline/review_packet.py` | Read-only stateless adversarial review bundle with verified visible disk paths |
+| `platform/pipeline/memory/` | Deterministic local SQLite + FTS5 evidence index (`evidence_index.py`, read-only `evidence_query.py`) |
+| `platform/pipeline/{generate,preview,verify,slice,handoff,send,prepare}/` | End-to-end deterministic pipeline stages (incl. `verify/mesh_verify.py` for `geometry_kind: implicit-mesh`) |
+| `platform/pipeline/agent-trials/` | Cross-model cold-start, model-swap, and tiered bake-off benchmark harness |
 | `platform/codegen-templates/` | Tested CadQuery idioms and OCCT traps |
 | `platform/consumer-template/` & `scripts/init-consumer.sh` | One-command consumer repo wiring |
 | `parts/_lib/` | Shared CAD helpers: qualified joint registry (`joints.py`), probes, fit-core fingerprints, debossed stamps |
@@ -110,7 +126,7 @@ $EDITOR ~/.config/3d-printing-workflow/prusalink.env
 ## Current hardware & toolchain scope
 
 Proven in daily use with:
-- **CAD:** CadQuery (OCP/OCCT), OpenSCAD
+- **CAD:** CadQuery (OCP/OCCT), OpenSCAD, implicit SDF / marching-cubes STL meshes (`geometry_kind: implicit-mesh`)
 - **Slicer:** PrusaSlicer CLI (tested on Prusa Core One / HF0.4 profiles; OrcaSlicer profile layout included)
 - **Printer upload:** PrusaLink HTTP Digest / API key (`send.sh`, upload-only by default, guarded `--start`)
 

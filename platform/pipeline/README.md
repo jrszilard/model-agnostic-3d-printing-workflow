@@ -494,6 +494,28 @@ defects (`REVISE`) from non-blocking probe-hardening ideas (`READY_FOR_HUMAN` wi
 Strictly advisory (`platform/AGENTS.md` Rule #8); never overrides a failed deterministic gate or
 human approval.
 
+## Evidence memory index (`memory/evidence_index.py` & `memory/evidence_query.py`)
+Deterministic, zero-LLM SQLite + FTS5 index over a consumer repo's plain-text structured evidence:
+`parts/**/spec.yaml`, `parts/**/qa/**/*.yaml`, `research/results/measurements.csv`,
+`build/**/sent.json`, `parts/**/README.md`, and optional `--notes-dir` / `--photos` JSONL inputs.
+The derived database lives git-ignored under `.cache/evidence.db` and refreshes incrementally by
+`mtime_ns` and file size before queries.
+
+```bash
+python3 platform/pipeline/memory/evidence_query.py --repo <consumer_dir> sync
+python3 platform/pipeline/memory/evidence_query.py --repo <consumer_dir> search "snap clearance" --material PETG
+python3 platform/pipeline/memory/evidence_query.py --repo <consumer_dir> sql "SELECT date, part_id, reading FROM print_evidence ORDER BY date DESC LIMIT 10"
+# Or from inside a wired consumer repository:
+scripts/platform/evidence-memory.sh search "snap clearance" --material PETG
+```
+- **Strictly read-only query path:** opens SQLite with URI `mode=ro`, `PRAGMA query_only = ON`, and
+  a `set_authorizer` callback that permits only `SELECT`/`READ`/`FUNCTION`/`RECURSIVE` (plus FTS5's
+  read-only `PRAGMA data_version`).
+- **Conditioned recall:** normalizes `material`, `printer`, `nozzle`, and `layer_h_mm` so agents
+  filter physical fit lessons by actual hardware/filament instead of mixing incompatible printers.
+- **Disposable cache:** plain-text repo files stay the sole source of truth; deleting `.cache/`
+  rebuilds identically from disk.
+
 ## Support illustration (from the sliced gcode)
 `plot-supports.py` answers "show me the supports, not just the model" for the handoff — the model
 preview (`render.sh`) can't show support structure. It separates support extrusion

@@ -55,6 +55,7 @@ scripts/platform/render.sh
 scripts/platform/verify.sh
 scripts/platform/iterate.sh
 scripts/platform/review-packet.sh
+scripts/platform/evidence-memory.sh
 scripts/platform/slice.sh
 scripts/platform/verify-slice.sh
 scripts/platform/handoff.sh
