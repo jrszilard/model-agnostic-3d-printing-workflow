@@ -21,6 +21,8 @@ photoref/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.cache/
+**/.cache/
 .venv/
 .venv-*/
 *.egg-info/

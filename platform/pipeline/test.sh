@@ -77,6 +77,7 @@ launch "gate registry conformance"          python3 -m unittest discover -s plat
 launch "next-action / gate trace"           python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_next_action.py'
 launch "iterate / spec-lock / 2-strike"     python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_iterate.py'
 launch "stateless review packet"            python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_review_packet.py'
+launch "evidence memory index (offline)"    python3 -m unittest discover -s platform/pipeline/memory -p 'test_*.py'
 launch "tiered bake-off harness (offline)"  python3 -m unittest discover -s platform/pipeline/agent-trials -t platform/pipeline/agent-trials -p 'test_bakeoff.py'
 launch "plate scope / clarification (offline)" python3 -m unittest discover -s platform/pipeline -t platform/pipeline -p 'test_plate_scope.py'
 # Offline only: never auto-launch the opt-in namespace/CAD evaluation controls here.

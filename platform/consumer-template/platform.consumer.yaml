@@ -14,6 +14,7 @@ entrypoints:
   verify: platform/pipeline/verify/verify.sh
   iterate: platform/pipeline/iterate.sh
   review_packet: platform/pipeline/review_packet.py
+  evidence_memory: platform/pipeline/memory/evidence_query.py
   verify_slice: platform/pipeline/verify/verify-slice.sh
   slice: platform/pipeline/slice/slice.sh
   handoff: platform/pipeline/handoff/handoff.sh
