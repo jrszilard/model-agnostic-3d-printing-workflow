@@ -199,6 +199,19 @@
         "cacheWrite": 0.125
       },
       "notes": "Low-cost Anthropic routine worker"
+    },
+    "qwen4-local": {
+      "model": "ollama/qwen4:35b-a3b-64k:low",
+      "tier": "local",
+      "vision": true,
+      "enabled": true,
+      "payg_per_m": {
+        "input": 0.0,
+        "output": 0.0,
+        "cacheRead": 0.0,
+        "cacheWrite": 0.0
+      },
+      "notes": "Local Ollama Qwen4 35B-A3B 64k MoE (vision + tools; bounded CAD subagent worker, 24/24 complex-multi-rev in 8 turns)"
     }
   }
 }
