@@ -51,13 +51,16 @@ def open_readonly(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+_FTS_BOOL_OPS = {"AND", "OR", "NOT", "NEAR"}
+
+
 def _sanitize_fts_query(raw: str, *, mode: str = "and") -> str:
     """Turn natural-language query into a safe FTS5 MATCH expression."""
     raw = raw.strip()
     if not raw:
         return ""
-    # Preserve quoted phrases; tokenize bare words safely
     tokens: list[str] = []
+    explicit_or = False
     for m in re.finditer(r'"([^"]+)"|([A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*)', raw):
         if m.group(1):
             phrase = re.sub(r'["*]+', " ", m.group(1)).strip()
@@ -65,14 +68,16 @@ def _sanitize_fts_query(raw: str, *, mode: str = "and") -> str:
                 tokens.append(f'"{phrase}"')
         elif m.group(2):
             tok = m.group(2)
-            # Quote tokens containing hyphens or dots so FTS5 doesn't treat '-' as NOT
-            if "-" in tok or "." in tok:
-                tokens.append(f'"{tok}"')
-            else:
-                tokens.append(tok)
+            # Treat uppercase FTS5 boolean keywords as intent/separators rather than raw tokens
+            # so queries like "foo OR bar" never raise `fts5: syntax error near "OR"`.
+            if tok in _FTS_BOOL_OPS:
+                if tok == "OR":
+                    explicit_or = True
+                continue
+            tokens.append(f'"{tok}"')
     if not tokens:
         return ""
-    joiner = " AND " if mode == "and" else " OR "
+    joiner = " OR " if (mode == "or" or explicit_or) else " AND "
     return joiner.join(tokens)
 
 

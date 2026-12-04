@@ -201,6 +201,10 @@ reports:
             for r in res_clr["evidence"]:
                 self.assertFalse(r["reading"].startswith("{"), f"raw dict leaked into reading: {r['reading']}")
 
+            # Explicit uppercase FTS5 operators (OR/AND/NOT/NEAR) must not raise syntax errors
+            res_or = search_evidence(db, "snap OR nonexistent-term OR Wi-Fi NOT missing NEAR edge")
+            self.assertGreaterEqual(len(res_or["evidence"]), 2)
+
             # Historical K1C measurement hidden unless include_historical=True
             k1c_hidden = search_evidence(db, "legacy K1C", table="evidence", include_historical=False)
             self.assertEqual(len(k1c_hidden["evidence"]), 0)
