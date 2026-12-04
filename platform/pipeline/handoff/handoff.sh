@@ -22,7 +22,10 @@ set -uo pipefail
 . "$(dirname "$(readlink -f "$0")")/../stamp.sh"
 . "$(dirname "$(readlink -f "$0")")/../gates.sh"
 _stamp_version_line(){ :; }; eval "_stamp_version_line() $(declare -f version_line | tail -n +2)"
-OUT=${1:?usage: handoff.sh <outdir> [part_dir]}
+BGCODE=0
+if [ "${1:-}" = --bgcode ]; then BGCODE=1; shift; fi
+[ $# -le 2 ] && [[ ${2:-} != --* ]] || { echo 'usage: handoff.sh [--bgcode] <outdir> [part_dir]' >&2; exit 2; }
+OUT=${1:?usage: handoff.sh [--bgcode] <outdir> [part_dir]}
 [ -d "$OUT" ] || { echo "no such outdir: $OUT" >&2; exit 2; }
 # Canonicalize OUT so handoff.txt records the exact absolute outdir matching QUAL_MANIFEST,
 # send.sh, and next_action.py regardless of whether the caller passed a relative path.
@@ -726,15 +729,16 @@ row "$OUT/plate-inventory.json" "part IDs/quantities and slice bindings [sha ${I
 # record exact source/model/G-code/profile/config bytes instead of asking anyone to reconstruct them
 # after the print. Every authored model has already passed all gates above.
 _qargs=(manifest --outdir "$OUT")
+[ "$BGCODE" = 0 ] || _qargs+=(--bgcode)
 while IFS= read -r _pd; do [ -n "$_pd" ] && _qargs+=(--part "$_pd"); done <<EOF
 $SPEC_PARTS
 EOF
 _qout=$(python3 "$(dirname "$(readlink -f "$0")")/../verify/qualification_check.py" \
-    "${_qargs[@]}" 2>&1)
+    "${_qargs[@]}" 2>&1); _qrc=$?
 echo
 echo "PHYSICAL ITERATION IDENTITY"
 echo "$_qout" | sed 's/^/  /'
-if ! gate_allows QUALIFICATION_MANIFEST_RESULT "$_qout"; then
+if ! gate_allows QUALIFICATION_MANIFEST_RESULT "$_qout" || [ "$_qrc" != 0 ]; then
     echo "=== HANDOFF REFUSED — exact qualification manifest could not be written. ===" >&2
     rm -f "$OUT/handoff.txt" "$OUT/qualification_manifest.json"
     exit 16
@@ -752,7 +756,14 @@ PY
 echo "Physical sample/solid instances (not input-file count): $PHYSICAL_SAMPLES"
 echo "Source readiness: selected part + declared dependencies; unrelated repository dirt is not a blocker."
 
-{ echo "handoff presented"; echo "outdir=$OUT"; echo "verify_slice=$vs";
+WIRE=plate_1.gcode
+if [ "$BGCODE" = 1 ]; then
+    WIRE=plate_1.bgcode
+    WIRE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["plate"]["transport"]["sha256"])' "$QUAL_MANIFEST") || exit 16
+    row "$OUT/$WIRE" "exact upload bytes [sha $WIRE_SHA], decoded commands/config match ASCII"
+fi
+{ echo "handoff presented";
+  if [ "$BGCODE" = 1 ]; then echo "transport_file=$WIRE"; echo "transport_sha=$WIRE_SHA"; fi; echo "outdir=$OUT"; echo "verify_slice=$vs";
   echo "version=$(version_line)"; echo "geoms=$(echo $PLATE_GEOMS)";
   echo "gcode_sha=$GCODE_SHA"; echo "inventory_sha=$INVENTORY_SHA";
   echo "physical_samples=$PHYSICAL_SAMPLES";
@@ -776,6 +787,6 @@ EOF
 echo
 echo "=== HANDOFF COMPLETE ==="
 echo "Present the paths above to the human. Nothing may be uploaded until they approve;"
-echo "then send with:  APPROVED=1 send.sh [--start] $OUT/plate_1.gcode"
+echo "then send with:  APPROVED=1 send.sh [--start] $OUT/$WIRE"
 echo "After handoff, initialize the planned physical record (this creates NO verdict):"
 echo "  qualification_check.py init --manifest $QUAL_MANIFEST --part <part_dir> \\\n    --id <YYYY-MM-DD-iN> --kind <coupon|full-part> --objective '<question>' \\\n    --output <part_dir>/qa/iterations/<YYYY-MM-DD-iN>.yaml"

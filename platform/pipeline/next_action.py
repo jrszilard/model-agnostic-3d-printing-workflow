@@ -14,11 +14,15 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 
 from plate_scope import MARKER, read_hold
 import plate_inventory
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / 'slice'))
+from transport_identity import selected
+
 HEX = re.compile(r'[0-9a-f]{64}')
 
 
@@ -76,6 +80,7 @@ def check_handoff(p):
     for k, f, sha in [('gcode', gcode, gsha), ('project_3mf', p/'plate.3mf', None)]:
         if data['plate'][k]['sha256'] != (sha or digest(f)):
             raise ValueError(f'qualification_manifest.json: {f.name} differs from the reviewed bytes')
+    selected(p, data, fields)
     plate_inventory.bound(p, fields)
     return [v.split()[0] for v in fields.get('brep_verdict', []) if v.split()]
 
@@ -197,6 +202,9 @@ def inspect(target):
                 raise ValueError('missing or invalid receipt fields')
             if digest(p/'plate_1.gcode') != sent['gcode_sha256']:
                 raise ValueError('local G-code has changed since that send')
+            if 'transport_file' in sent and (sent['transport_file'] not in ('plate_1.gcode', 'plate_1.bgcode')
+                    or digest(p/sent['transport_file']) != sent.get('transport_sha256')):
+                raise ValueError('local transport has changed since that send')
         except (ValueError, OSError) as e:
             cite('sent.json', 'receipt exists; could not match it to this job'); r['blockers'].append(str(e))
             r['unknown'].append('this job may already be on the printer')
@@ -210,6 +218,10 @@ def inspect(target):
         return choose('do_not_resend', 'STAGED AT PRINTER — uploaded, not started', True,
                       'Do NOT re-send: this plate was already uploaded without a start request. Live printer state and physical outcome are unknown.')
 
+    if (p/'send-attempt.json').exists() or (p/'send-attempt.json').is_symlink():
+        r['review_paths'].append('send-attempt.json')
+        return choose('inspect_receipt', 'TRANSFER PENDING OR UNCERTAIN', True,
+                      'Inspect send-attempt.json, transfer logs and live readback. Do not resend.')
     if hold is not None:
         return choose('clarify_scope', 'ON HOLD — scope unresolved', True,
                       'Ask: ' + hold['question'], 'Do not prepare, present for approval, upload or start this plate.')
@@ -248,6 +260,8 @@ def inspect(target):
     if (p/'handoff.txt').exists():
         try:
             verdicts = check_handoff(p)
+            if stamp(p/'handoff.txt').get('transport_file') == ['plate_1.bgcode']:
+                r['review_paths'].append('plate_1.bgcode')
         except (ValueError, OSError, KeyError, TypeError) as e:
             r['blockers'].append(str(e)); cite('handoff.txt', 'could not bind current plate artifacts')
             return choose('rebuild_handoff', 'HANDOFF INCOMPLETE OR STALE', True,

@@ -525,6 +525,8 @@ def build_packet(
             "handoff_txt": file_info(plate_dir / "handoff.txt"),
             "plate_3mf": file_info(plate_dir / "plate.3mf"),
             "plate_gcode": file_info(gcode_p),
+            "binary_transport": (file_info(plate_dir / 'plate_1.bgcode')
+                                 if handoff_fields.get('transport_file') == ['plate_1.bgcode'] else None),
             "qualification_manifest": file_info(plate_dir / "qualification_manifest.json"),
             "verify_slice": vslice_path.read_text(encoding="utf-8", errors="replace").strip() if vslice_path.is_file() else None,
             "island_check": island_summary,
@@ -631,6 +633,9 @@ def format_markdown(packet: dict[str, Any]) -> str:
         for key in ("handoff_txt", "plate_3mf", "plate_gcode", "qualification_manifest"):
             fi = pl[key]
             lines.append(f"- `{fi['path']}` (exists={fi['exists']}, {fi['size_bytes']} bytes)")
+        if pl.get('binary_transport'):
+            fi = pl['binary_transport']
+            lines.append(f"- Selected upload: `{fi['path']}` (exists={fi['exists']}, {fi['size_bytes']} bytes)")
         lines.append(f"- `verify_slice.txt`: `{pl['verify_slice']}`")
         if pl.get("island_check"):
             ic = pl["island_check"]

@@ -40,16 +40,13 @@ def sha256_file(path: str | os.PathLike[str]) -> str:
 def embedded_config_bytes(gcode: str | os.PathLike[str]) -> bytes | None:
     """Return PrusaSlicer's complete embedded config block, markers included."""
     with open(gcode, "rb") as stream:
-        lines = stream.readlines()
-    start = next((i for i, line in enumerate(lines)
-                  if line.strip() == b"; prusaslicer_config = begin"), None)
-    if start is None:
-        return None
-    end = next((i for i in range(start + 1, len(lines))
-                if lines[i].strip() == b"; prusaslicer_config = end"), None)
-    if end is None:
-        return None
-    return b"".join(lines[start:end + 1])
+        block = bytearray()
+        for line in stream:
+            if block or line.strip() == b"; prusaslicer_config = begin":
+                block.extend(line)
+                if line.strip() == b"; prusaslicer_config = end":
+                    return bytes(block)
+    return None
 
 
 def generator_line(gcode: str | os.PathLike[str]) -> str | None:

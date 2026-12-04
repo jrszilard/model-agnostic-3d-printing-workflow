@@ -70,7 +70,7 @@ def reopen(plate, answer):
     hold = read_hold(plate)
     if hold is None or 'error' in hold:
         raise ValueError('need a readable active hold; reconcile missing/damaged records with the operator')
-    if os.path.lexists(plate/'sent.json'):
+    if any(os.path.lexists(plate/f) for f in ('sent.json', 'send-attempt.json')):
         raise ValueError('possible prior send; reconcile receipt, do not reopen or resend this packet')
     history = plate/'scope-history'
     history.mkdir(exist_ok=True)

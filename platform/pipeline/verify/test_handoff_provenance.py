@@ -186,6 +186,21 @@ class HandoffProvenanceTests(unittest.TestCase):
         self.assertEqual(manifest["parts"][0]["design_mode"], "originate")
         self.assertEqual(manifest["parts"][0]["models"][0]["geom_id"], self.geom)
 
+    @unittest.skipUnless(os.getenv('TEST_BGCODE') == '1', 'opt-in: requires pinned official libbgcode')
+    def test_binary_handoff_selects_one_transport_and_bad_pin_invalidates_it(self):
+        self.write_spec('measured'); ensure_future_plate(self.out)
+        cmd = [HANDOFF, '--bgcode', self.out, self.part]
+        r = subprocess.run(cmd, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        p = Path(self.out); wire = p/'plate_1.bgcode'
+        data = json.loads((p/'qualification_manifest.json').read_text())['plate']
+        self.assertEqual(data['transport']['sha256'], hashlib.sha256(wire.read_bytes()).hexdigest())
+        self.assertEqual(data['transport']['source_sha256'], data['gcode']['sha256'])
+        self.assertIn('transport_file=plate_1.bgcode', (p/'handoff.txt').read_text())
+        failed = subprocess.run(cmd, env=dict(os.environ, BGCODE_SHA256='bad'), capture_output=True)
+        self.assertEqual(failed.returncode, 16); self.assertFalse((p/'handoff.txt').exists())
+        self.assertFalse((p/'qualification_manifest.json').exists())
+
     def test_inventory_mismatch_refuses_and_does_not_leave_the_old_handoff(self):
         self.write_spec('measured'); ensure_future_plate(self.out)
         (Path(self.out)/'plate-request.json').write_text('{"schema":1,"requested":{"foot":1}}')

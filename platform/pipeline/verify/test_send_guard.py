@@ -13,7 +13,7 @@ SEND = os.path.realpath(os.path.join(HERE, "..", "send", "send.sh"))
 class SendIdentityGuardTests(unittest.TestCase):
     def setUp(self):
         self.td = tempfile.TemporaryDirectory(); self.addCleanup(self.td.cleanup)
-        self.gcode = os.path.join(self.td.name, "plate.gcode")
+        self.gcode = os.path.join(self.td.name, "plate_1.gcode")  # real handoff/inventory basename
         with open(self.gcode, "w") as stream:
             stream.write("G1 X1 Y1 E1\n")
 

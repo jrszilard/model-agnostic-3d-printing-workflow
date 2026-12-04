@@ -83,6 +83,7 @@ launch "plate scope / clarification (offline)" python3 -m unittest discover -s p
 # Offline only: never auto-launch the opt-in namespace/CAD evaluation controls here.
 launch "isolated-evaluation offline tooling" python3 -m unittest discover -s platform/pipeline/isolation -p 'test_*.py'
 launch "verify gates (platform/pipeline)"   python3 -m unittest discover -s platform/pipeline/verify -p 'test_*.py'
+launch "approved send (loopback only)"       python3 -m unittest discover -s platform/pipeline/send -p 'test_*.py'
 launch "slice tooling"                      python3 -m unittest discover -s platform/pipeline/slice -p 'test_*.py'
 launch "preview/drawing tooling"            python3 -m unittest discover -s platform/pipeline/preview -p 'test_*.py'
 launch "working model"                      python3 -m unittest discover -s platform/pipeline/working-model -p 'test_*.py'

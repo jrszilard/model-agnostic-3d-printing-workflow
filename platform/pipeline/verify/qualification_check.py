@@ -378,8 +378,11 @@ def build_handoff_manifest(outdir: str, part_dirs: list[str]) -> dict:
     return manifest
 
 
-def write_handoff_manifest(outdir: str, part_dirs: list[str]) -> str:
+def write_handoff_manifest(outdir: str, part_dirs: list[str], *, bgcode=False) -> str:
     manifest = build_handoff_manifest(outdir, part_dirs)
+    if bgcode:
+        from transport_identity import encode
+        manifest['plate']['transport'] = encode(Path(outdir), manifest['plate']['gcode']['sha256'])
     path = os.path.join(os.path.realpath(outdir), "qualification_manifest.json")
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as stream:
@@ -1032,6 +1035,7 @@ def _parser() -> argparse.ArgumentParser:
     design = sub.add_parser("design"); design.add_argument("part")
     part = sub.add_parser("part"); part.add_argument("part")
     manifest = sub.add_parser("manifest"); manifest.add_argument("--outdir", required=True)
+    manifest.add_argument('--bgcode', action='store_true')
     manifest.add_argument("--part", action="append", default=[])
     init = sub.add_parser("init"); init.add_argument("--manifest", required=True)
     init.add_argument("--part", required=True); init.add_argument("--id", required=True)
@@ -1063,7 +1067,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "part":
             return _print_result("QUALIFICATION_RESULT", evaluate_part(args.part))
         if args.command == "manifest":
-            path = write_handoff_manifest(args.outdir, args.part)
+            path = write_handoff_manifest(args.outdir, args.part, bgcode=args.bgcode)
             print(f"qualification manifest -> {path}")
             print("QUALIFICATION_MANIFEST_RESULT: PASS")
             return 0

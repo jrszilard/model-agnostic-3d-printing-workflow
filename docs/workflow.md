@@ -362,7 +362,7 @@ open and inspect them. Builds land in `build/<name>/`:
 | Artifact | Path | What it's for |
 |---|---|---|
 | **PrusaSlicer project** | `build/<name>/plate.3mf` | the primary review file — `prusa-slicer <path>` to inspect the arranged plate, layers, supports |
-| G-code | `build/<name>/plate_1.gcode` | what actually ships to the Core One (I also quote est. time + filament g) |
+| Verified G-code | `build/<name>/plate_1.gcode` | ASCII input to all verification/preview tools and default upload (also quote time + filament g). Optional `handoff.sh --bgcode` selects `plate_1.bgcode` instead; present **both** paths. See [supervised transfer and recovery](prusalink-send.md). |
 | Previews | `build/<name>/*_{iso,iso_back,top,front,back}.png` | quick visual without opening the GUI. FIVE views: iso/top/front cannot show a back face, and a mirrored deboss label shipped that way once (`7a9f08c`) |
 | **Supports** | `build/<name>/supports.png` | FRONT/SIDE/TOP of **support vs model** + support-% of extrusion, via `preview/plot-supports.py` on the gcode — so the *supports* are visible for review, not just the model (the model preview can't show them) |
 | **Decision drawing** | `<part>/preview/*_labelled.png` · `*.labelmap.json` · `.stamp` | labelled orthographic real-mesh drawing. REQUIRED when approval/placement depends on named edges, faces, handedness or a datum. **Generate with `preview/decision-drawing.sh <part_dir>`** — it reads the STEP, names every notable face (`F07 round r3.20`) and feeds `plan-drawing.py`. The labels exist so the REPLY is unambiguous: say "F12 is too shallow", not "the curved bit near the top on the left". `plan-drawing.py --annotations` still takes hand-written callouts for anything the face map cannot express. |
