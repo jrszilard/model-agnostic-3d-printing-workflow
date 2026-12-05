@@ -17,6 +17,20 @@ first piece are written first and the label switch after them,
     G1 Z.4 F720
     G1 E.7 F1500                   unretract
 
+A filament that wipes (Generic PETG @COREONE HF0.4: filament_wipe = 1, 20% retracted in place and
+the rest on the wipe) puts a wipe between the retract and the travel:
+
+    ;LAYER_CHANGE
+    G1 E-.16 F2700                 20% in place
+    ;WIPE_START
+    G1 F16800
+    G1 X218.464 Y65.865 E-.10472   the wipe, back along piece 5's last line
+    G1 X219.093 Y65.236 E-.13634
+    ;WIPE_END
+    G1 E-.29479 F2700              the rest, when the wipe was too short to carry it
+    G1 X219.093 Y65.236 Z.4 F21000 (where the nozzle already is)
+    G1 X179.569 Y135.468 Z1.807    the travel
+
 so that travel belongs to the piece that was printed LAST in the old layer. Buddy firmware 8.0.0
 makes every G0-G3 of a cancelled object a no-op (G0_G1.cpp, G2_G3.cpp). Cancel piece 5 and the
 travel never happens: piece 2 unretracts wherever the nozzle last was and draws its first line from
@@ -30,6 +44,12 @@ the old position. The retract and the restated position stay with the old piece 
 which is right: its unretract was skipped too); the travel belongs to the new piece, as it does
 inside a layer. With no object cancelled the printer does exactly what it did before: `M486` only
 names the current object.
+
+A wipe is part of the retract, not the travel: it retraces the old piece, so moves between
+`;WIPE_START` and `;WIPE_END` never count as leaving. Until 2026-12-05 they did, and the label landed
+inside the wipe, splitting the retraction between two pieces' blocks: object_labels_check.py refused
+929 blocks of a five-piece PETG plate (one switch in each of its 465 wiping layer changes), which is
+why labelled PETG plates were sliced with `--set filament_wipe=0`.
 
 Fails closed: a layer change whose travel passes a deposit before the label, or one it cannot
 read, is refused rather than guessed at. Idempotent. A file with one object or none is left alone.
@@ -74,20 +94,29 @@ def relabel(lines):
             seen += 1
             px, py, pz = x, y, z
             first = label = fed = None
+            wiping = False
             j = i + 1
             while j < n:
                 cmd, tail = _code(lines[j])
+                mark = lines[j].strip()
                 if cmd == "M486" and _select(tail) is not None:
                     label = j
                     break
-                if lines[j].strip() == ";LAYER_CHANGE":
+                if mark == ";WIPE_START":
+                    wiping = True
+                elif mark == ";WIPE_END":
+                    wiping = False
+                if mark == ";LAYER_CHANGE":
                     # The whole layer printed under the current label with no switch: only this piece is left
                     # (a tall piece's tail).  Its travel already belongs to it; nothing to move.  The labels
                     # gate still proves every move lies on its own piece.
                     break
                 if cmd in MOVES:
                     args = {k: float(v) for k, v in PARAM.findall(tail)}
-                    leaves = any(k in args and (p is None or abs(args[k] - p) > 1e-9) for k, p in (("X", px), ("Y", py), ("Z", pz)))
+                    if wiping and args.get("E", 0.0) > 0:
+                        raise RuntimeError("line %d: material fed inside a wipe at a layer change; refusing to relabel it" % (j + 1))
+                    leaves = not wiping and any(k in args and (p is None or abs(args[k] - p) > 1e-9)
+                                                for k, p in (("X", px), ("Y", py), ("Z", pz)))
                     if args.get("E", 0.0) > 0 and first is not None and fed is None:
                         fed = j
                     if leaves and first is None:
