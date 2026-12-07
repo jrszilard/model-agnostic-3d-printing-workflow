@@ -18,6 +18,10 @@ import sys
 
 from plate_scope import MARKER, read_hold
 import plate_inventory
+try:
+    import versions as _version_ledger
+except ImportError:  # pragma: no cover - optional helper when invoked standalone
+    _version_ledger = None
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'slice'))
@@ -135,6 +139,12 @@ def inspect(target):
     if hold is None and not any((p/n).exists() or (p/n).is_symlink() for n in markers):
         if (p / 'spec.yaml').is_file():
             r['kind'] = 'part'; cite('spec.yaml', 'part contract')
+            if _version_ledger is not None:
+                vsum = _version_ledger.summarize_current(p)
+                if vsum and vsum.get('label'):
+                    r['version'] = vsum['label']
+                    r['version_handle'] = vsum.get('handle')
+                    cite('versions.yaml', f"current {vsum['label']} ({vsum['version_count']} recorded)")
             s = p / 'verify.stamp'
             state = 'NOT VERIFIED'
             if s.is_file():

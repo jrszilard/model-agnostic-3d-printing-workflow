@@ -67,6 +67,26 @@ Checkpoints are noisy and geometry-heavy; this repo is already 1.23 GB. So:
 So: the working branch, the last approved checkpoint, and the one before it are all in full detail.
 Behind that, only what you approved.
 
+## Human-addressable versions (`versions.yaml` + `VERSIONS.png`)
+
+Git tags (`green/*`, `passed/*`) and `geom` hashes protect bytes and rollback, but humans remember
+versions by **shape and what changed** — not by commit SHAs or ad-hoc codes (`fa23`, `kc6`, `ol1`).
+Every iterated part may carry a small, Git-tracked **`<part>/versions.yaml`** ledger managed by
+`platform/pipeline/versions.py` (`scripts/platform/versions.sh` in consumers):
+
+- Each entry maps a universal monotonic ID (**`v1`, `v2`, `v3`**, or **`v4a`/`v4b`** for same-plate
+  variants; print retries stay **`v4.p1`/`v4.p2`**) to a 2–3 word memory slug (`open-coral-52mm`),
+  short physical deboss mark (`V4` / `V4B`), optional `legacy_code` alias, status, commit SHA,
+  `geom_id`, `passed/*` tag, and QA iteration path.
+- **`versions.py list <part>` / `show` / `resolve`** lets you or any LLM point cleanly to a
+  non-latest version (*"branch from `v2`"* or *"compare `v3` against `v5`"*).
+- **`versions.py render <part>`** builds **`<part>/VERSIONS.png`**, a git-ignored visual contact
+  sheet stitched from compact thumbnails in `<part>/.versions/` (outside `preview/`, so it never
+  collides with `handoff.sh` stamps or `source_scope.py` inputs).
+- **`versions.py` never grants physical authority:** only `CONFIRMED=1 bench.sh passed ...` (backed
+  by a committed human-attested QA record) can mark a version `passed`. When `<part>/versions.yaml`
+  exists, `bench.sh green` and `CONFIRMED=1 bench.sh passed` sync that status and tag automatically.
+
 ## The verbs
 
 ```

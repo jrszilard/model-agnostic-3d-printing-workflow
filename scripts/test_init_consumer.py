@@ -45,7 +45,7 @@ class InitConsumerTests(unittest.TestCase):
             self.assertEqual(data["action"], "review_project")
             self.assertTrue(data["stop"])
 
-            for wrapper in ("iterate.sh", "review-packet.sh", "evidence-memory.sh"):
+            for wrapper in ("iterate.sh", "review-packet.sh", "versions.sh", "evidence-memory.sh"):
                 wpath = consumer / "scripts/platform" / wrapper
                 self.assertTrue(wpath.is_file(), f"missing wrapper {wrapper}")
                 help_out = subprocess.run(

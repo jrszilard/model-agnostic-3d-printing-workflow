@@ -36,6 +36,7 @@
 #   bench.sh back [<tag|ref>]            list the restore ladder, or restore one (never destroys)
 #   bench.sh drop                        abandon this revision; main untouched
 #   bench.sh status                      where am I, what is pinned, what would prune drop
+#   bench.sh versions <subcommand...>    list/show/resolve/record/render human version ledgers
 #   bench.sh prune                       sweep old landed/* refs + gc    (CONFIRMED=1 required)
 #
 # Env: SKIP_TESTS=1 (save only)  KEEP_REVS=n (default 2)  CONFIRMED=1 (passed, prune)
@@ -104,6 +105,7 @@ tag_gate(){  # tag_gate <note> <kind>
     require_rev
     local slug note tag; slug=$(slug_of); note=${1:?}
     tag=$(next_tag "$2" "$slug")
+    LAST_TAG="$tag"
     git tag -a "$tag" -m "$note" || exit 3
     echo "pinned $tag -> $(git rev-parse --short HEAD)"
     echo "  $note"
@@ -145,7 +147,12 @@ save)
     echo "checkpoint $(git rev-parse --short HEAD) on $(cur_branch): $note"
     ;;
 
-green)   tag_gate "${2:?usage: bench.sh green \"<note>\"}" green ;;
+green)
+    tag_gate "${2:?usage: bench.sh green \"<note>\"}" green
+    if [ "${SYNC_VERSIONS:-0}" = 1 ] && [ -n "${3:-}" ] && [ -f "$3/versions.yaml" ]; then
+        python3 "$(dirname "$(readlink -f "$0")")/pipeline/versions.py" sync-tag "$3" --tag "$LAST_TAG" --status green --no-render
+    fi
+    ;;
 
 passed)
     note=${2:?usage: bench.sh passed \"<note>\" <qa-record>}
@@ -181,6 +188,20 @@ Physical evidence: $evidence_rel
 Physical evidence SHA256: $evidence_sha
 evidence=$evidence_rel
 evidence_sha256=$evidence_sha" passed
+    _part_guess=$(dirname "$(dirname "$(dirname "$evidence_abs")")")
+    if [ -f "$_part_guess/versions.yaml" ]; then
+        if [ "${SYNC_VERSIONS:-0}" = 1 ]; then
+            python3 "$(dirname "$(readlink -f "$0")")/pipeline/versions.py" sync-tag "$_part_guess" \
+                --tag "$LAST_TAG" --status passed --qa "$evidence_rel" --no-render
+        else
+            echo "  (optional: sync versions.yaml with: versions.py sync-tag $_part_guess --tag $LAST_TAG --status passed --qa $evidence_rel)"
+        fi
+    fi
+    ;;
+
+versions)
+    shift
+    exec python3 "$(dirname "$(readlink -f "$0")")/pipeline/versions.py" "$@"
     ;;
 
 land)

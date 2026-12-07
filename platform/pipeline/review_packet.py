@@ -36,6 +36,7 @@ import iterate  # noqa: E402
 import next_action  # noqa: E402
 import plate_inventory  # noqa: E402
 from qualification_check import evaluate_part  # noqa: E402
+import versions as version_ledger  # noqa: E402
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 AUTHORITY_NOTICE = (
@@ -537,6 +538,7 @@ def build_packet(
         }
 
     visuals = collect_visuals(resolved_part, plate_dir, photoref_dir, primary_stem=primary_stem)
+    packet["version_ledger"] = version_ledger.summarize_current(resolved_part) if resolved_part else None
     packet["visual_artifacts"] = visuals
     packet["adversarial_rubric"] = build_rubric(
         spec,
@@ -574,6 +576,19 @@ def format_markdown(packet: dict[str, Any]) -> str:
     na = packet["next_action"]
     lines.append("## 1. Target & Deterministic State")
     lines.append(f"- Target: `{packet['target']}` (`kind={packet['target_kind']}`)")
+    vl = packet.get("version_ledger")
+    if vl:
+        lines.append(
+            f"- Version ledger: `{vl['handle']} {vl['label']}` "
+            f"({vl['version_count']} version(s); `{vl['ledger_path']}`)"
+            + (f" · contact sheet: `{vl['contact_sheet']}`" if vl.get("contact_sheet") else "")
+        )
+        for rv in vl.get("recent") or []:
+            alias = f" alias=`{rv['legacy_code']}`" if rv.get("legacy_code") else ""
+            lines.append(
+                f"  - `{rv.get('id')}` ({rv.get('slug')}) deboss=`{rv.get('deboss')}`{alias} "
+                f"[{rv.get('status')}] {rv.get('date') or ''}"
+            )
     lines.append(f"- `next_action`: `{na['action']}` · `state={na['state']}` · `stop={na['stop']}`")
     if na["blockers"]:
         lines.append("- **Blockers:**")

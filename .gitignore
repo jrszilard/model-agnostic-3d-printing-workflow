@@ -67,6 +67,8 @@ __pycache__/
 !**/releases/**/*.md
 !**/releases/**/*.txt
 
-# Machine-local verification stamps & iteration lock/strike state
+# Machine-local verification stamps, iteration lock/strike state & regenerable version contact sheets
 **/verify.stamp
 **/.iterate/
+**/.versions/
+**/VERSIONS.png

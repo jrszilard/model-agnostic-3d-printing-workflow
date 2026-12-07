@@ -77,6 +77,13 @@ Formal plans/TDD remain appropriate for changes to the pipeline software itself.
    Generic workflow gaps are upstreamed here with tests and docs; domain policy stays downstream.
    See `../docs/consumer-contract.md`.
 
+10. **Human-first version naming (`docs/naming.md`).** Use the universal `vN` / `vNa` / `vN.pM`
+    ladder plus a 2–3 word plain-English memory slug (`rack-key v2 (four-clip-braces)`) in chat,
+    docs, and new part/plate names. Keep bed-face deboss marks short (`V4` / `V4B`) and decoupled
+    from human names; do not invent new ad-hoc 2–4 letter acronym prefixes (`FA`, `KC`, `OL`, `SC`).
+    When `<part>/versions.yaml` exists, resolve non-latest version requests with
+    `platform/pipeline/versions.py` instead of guessing from dates or commit prose.
+
 ## Required handoff artifacts
 
 Present the `.3mf`, exact gcode, five real-geometry views, support plot, verify reports, geom stamp,

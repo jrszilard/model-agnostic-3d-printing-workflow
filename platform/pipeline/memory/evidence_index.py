@@ -365,7 +365,7 @@ def _delete_for_source(conn: sqlite3.Connection, source_path: str, kind: str) ->
         for (rid,) in rows:
             conn.execute("DELETE FROM print_evidence_fts WHERE rowid = ?", (rid,))
         conn.execute("DELETE FROM print_evidence WHERE source_path = ?", (source_path,))
-    elif kind == "doc":
+    elif kind in ("doc", "versions"):
         rows = conn.execute(
             "SELECT id FROM docs_sections WHERE source_path = ?", (source_path,)
         ).fetchall()
@@ -1079,6 +1079,89 @@ def index_markdown_file(
     return rows_added, ""
 
 
+def _index_versions_ledger(
+    conn: sqlite3.Connection,
+    path: Path,
+    repo_root: Path,
+    repo_name: str,
+    src_key: str,
+) -> tuple[int, str]:
+    """Index `<part>/versions.yaml` into docs_sections (+ FTS5) so queries by vN, slug, deboss, or legacy alias work."""
+    try:
+        doc = yaml.load(path.read_text(encoding="utf-8", errors="replace"), Loader=YAML_LOADER)
+    except Exception as exc:
+        return 0, f"yaml parse error: {exc}"
+    if not isinstance(doc, dict):
+        return 0, ""
+    part_id = str(doc.get("part_id") or _infer_part_id(path, repo_root, doc))
+    handle = str(doc.get("handle") or path.parent.name)
+    title = f"{doc.get('title') or handle} — version lineup ({handle})"
+    versions = [v for v in (doc.get("versions") or []) if isinstance(v, dict)]
+    if not versions:
+        return 0, ""
+    lines = [f"part_id: {part_id} | handle: {handle} | current: {doc.get('current') or ''}"]
+    latest_date = ""
+    for v in versions:
+        d = str(v.get("date") or "")
+        if d > latest_date:
+            latest_date = d
+        aliases = []
+        if v.get("legacy_code"):
+            aliases.append(str(v["legacy_code"]))
+        if isinstance(v.get("aliases"), list):
+            aliases.extend(str(a) for a in v["aliases"] if a)
+        alias_str = f" alias={' '.join(aliases)}" if aliases else ""
+        lines.append(
+            f"{v.get('id')} {v.get('slug') or ''} deboss={v.get('deboss') or ''}{alias_str} "
+            f"[{v.get('status') or ''}] {d} commit={str(v.get('commit') or '')[:12]} "
+            f"geom={v.get('geom_id') or ''} {v.get('note') or ''}".strip()
+        )
+    body = "\n".join(lines)
+    tags = ",".join(dict.fromkeys([handle, part_id, "versions"]))
+    cur = conn.execute(
+        """
+        INSERT INTO docs_sections (
+            repo, project, note_type, date, status, hardware_scope,
+            tags, title, heading, body, source_path, start_line, end_line
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            repo_name,
+            repo_name,
+            "versions",
+            latest_date,
+            "active",
+            "general",
+            tags,
+            title,
+            f"Versions ({len(versions)})",
+            body,
+            src_key,
+            1,
+            len(lines),
+        ),
+    )
+    conn.execute(
+        """
+        INSERT INTO docs_sections_fts (
+            rowid, project, note_type, status, hardware_scope, tags, title, heading, body
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            cur.lastrowid,
+            repo_name,
+            "versions",
+            "active",
+            "general",
+            tags,
+            title,
+            f"Versions ({len(versions)})",
+            body,
+        ),
+    )
+    return 1, ""
+
+
 def _discover_repo_files(
     repo_root: Path,
     *,
@@ -1098,6 +1181,9 @@ def _discover_repo_files(
         for p in sorted(parts_dir.rglob("spec.yaml")):
             if p.is_file() and "_TEMPLATE" not in p.parts:
                 items.append((p, "spec", key_of(p)))
+        for p in sorted(parts_dir.rglob("versions.yaml")):
+            if p.is_file() and "_TEMPLATE" not in p.parts:
+                items.append((p, "versions", key_of(p)))
         for p in sorted(parts_dir.rglob("*.yaml")):
             if p.is_file() and "qa" in p.parts and "_TEMPLATE" not in p.parts:
                 items.append((p, "qa", key_of(p)))
@@ -1210,6 +1296,8 @@ def sync_index(
                     rc, err = _index_photos_jsonl(conn, p, rname, skey)
                 elif kind == "send":
                     rc, err = _index_send(conn, p, rpath, rname, skey)
+                elif kind == "versions":
+                    rc, err = _index_versions_ledger(conn, p, rpath, rname, skey)
                 elif kind == "doc":
                     rc, err = index_markdown_file(conn, p, rname, skey, default_project=rname)
                 else:

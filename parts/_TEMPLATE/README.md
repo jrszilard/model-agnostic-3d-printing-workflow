@@ -18,6 +18,9 @@ The dimensions/fits that matter (the rest is cosmetic). Full targets in [`spec.y
 - `step/` — STEP master (archival, editable B-rep). **Committed.**
 - `stl/` — one released, sliceable STL. **Committed.** (dev renders/scratch are git-ignored)
 - `spec.yaml` — machine-checkable targets/tolerances/fits/acceptance.
+- `versions.yaml` — human-first version lineup (`v1`, `v2`, `v3a` + 2–3 word memory slugs, short
+  bed-face deboss marks `V1`/`V2`/`V3A`, status, commit/geom pointers). Regenerable visual contact
+  sheet lives at `VERSIONS.png` (git-ignored; run `scripts/platform/versions.sh render <part>`).
 - `provenance.json` — prompt/model identity, exact tool versions + lock hash, source commit, inputs,
   and artifact/export hashes. Template `null` values mean **unrecorded**, not “use the current
   version”; populate them from the actual build rather than copying a historical tool list.
