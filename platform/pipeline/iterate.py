@@ -537,6 +537,14 @@ def run_iterate(
         ),
     }
     report["result"] = "ESCALATE" if esc else ("ERROR" if verdict == "ERROR" else "FAIL")
+    if not esc:
+        try:
+            from feedback.worker_assist import strike1_hint
+            hint = strike1_hint(sig, "\n".join(vparsed.get("failures", [])))
+            if hint:
+                report["strike1_hint"] = hint
+        except Exception:
+            pass
     return report, (20 if esc else 1)
 
 
@@ -603,6 +611,9 @@ def format_text(report: dict[str, Any]) -> str:
         lines.append(f"strikes: {st['count']}/{st['max']} signature={st['signature']}")
         if st.get("escalate") and st.get("reason"):
             lines.append(f"ESCALATE: {st['reason']}")
+
+    if report.get("strike1_hint"):
+        lines.append(report["strike1_hint"])
 
     lines.append(f"ITERATE_RESULT: {report['result']}")
     return "\n".join(lines)
