@@ -1,0 +1,55 @@
+schema_version: 1
+updated: 2026-12-07
+policy_notes:
+  - "Every Hugging Face asset must be pinned to a 40-hex commit SHA before download."
+  - "commercial_ok requires clean license on weights AND upstream vision/mesh backbones."
+  - "BLOCKED_NC and research_only are forbidden in sold-part authoring, retrieval, or generation."
+
+assets:
+  sam2_1_hiera_tiny:
+    repo_id: facebook/sam2.1-hiera-tiny
+    kind: model
+    revision: de431c4043854a71d8101e17995dfe596bf101a5
+    license: Apache-2.0
+    tier: commercial_ok
+    notes: "Ungated Apache-2.0 silhouette segmentation (also replaces non-commercial background removers)."
+
+  moge_2:
+    repo_id: Ruicheng/moge-2-vitl-normal
+    kind: model
+    revision: cb0e8bbd6b1e243589717c78e750b1ba4c093acf
+    license: MIT (weights) + Apache-2.0 (facebook/dinov2-large backbone)
+    tier: commercial_ok
+    notes: "Clean MIT + Apache-2.0 chain for local CPU bas-relief depth estimation."
+
+  ssd_1b:
+    repo_id: segmind/SSD-1B
+    kind: model
+    revision: 60987f37e94cd59c36b1cba832b9f97b57395a10
+    license: Apache-2.0
+    tier: commercial_ok
+    notes: "Ungated Apache-2.0 text-to-image model for generating smooth studio-clay concept images."
+
+  trellis_v1:
+    repo_id: microsoft/TRELLIS-image-large
+    kind: model
+    revision: 25e0d31ffbebe4b5a97464dd851910efc3002d96
+    license: MIT (weights) + Apache-2.0 (dinov2_vitl14_reg backbone)
+    tier: commercial_ok
+    notes: "Clean MIT + Apache-2.0 chain when fed pre-masked RGBA inputs (rembg stubbed; never invokes NC RMBG)."
+
+  trellis_v2:
+    repo_id: microsoft/TRELLIS.2-4B
+    kind: model
+    revision: af44b45f2e35a493886929c6d786e563ec68364d
+    license: MIT (weights) — BLOCKED upstream deps (briaai/RMBG-2.0 CC-BY-NC + gated facebook/dinov3-vitl16)
+    tier: research_only
+    notes: "Quarantined out of commercial runs due to non-commercial RMBG-2.0 and gated DINOv3 in pipeline.json."
+
+  partcrafter:
+    repo_id: wgsxm/PartCrafter
+    kind: model
+    revision: 69a0ffc1dad5e48e7e5ed91c0609f2b1276eb31f
+    license: MIT (weights) + Apache-2.0 (DINOv2 image encoder)
+    tier: commercial_ok
+    notes: "Clean MIT + Apache-2.0 multi-part 3D mesh generator."

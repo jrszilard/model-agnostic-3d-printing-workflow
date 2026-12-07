@@ -72,6 +72,10 @@ Formal plans/TDD remain appropriate for changes to the pipeline software itself.
    change, but they never satisfy probes, dimension provenance, fit-critical checks, or handoff.
    Keep licensed/gated corpora inside their registered use tier; do not copy non-cleared examples
    into production source or training corpora.
+   Portable helpers live under `platform/pipeline/` (`feedback/` reactive Strike-1 hints + STEP
+   diff/inventory, `vision_re/` LAN-only photo intake + auto `deviate_mask` + `SAM 2.1` masks,
+   and `organic/` hybrid commercial-clean 3D sculpt + exact CAD mount pipeline); see
+   `../docs/hf-enhancements.md`.
 9. **Consumers adapt invocation, not semantics.** A downstream repo may wrap platform entry points
    to resolve paths/defaults, but must not fork pipeline stages or weaken gate policy locally.
    Generic workflow gaps are upstreamed here with tests and docs; domain policy stays downstream.
