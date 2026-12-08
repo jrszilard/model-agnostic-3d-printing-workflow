@@ -265,6 +265,7 @@ def build_rubric(
     *,
     island_warn: bool = False,
     missing_object_labels: bool = False,
+    version_audit_warnings: list[dict[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     mode = ((spec or {}).get("design") or {}).get("mode", "unknown")
     has_fasteners = bool((spec or {}).get("fasteners"))
@@ -333,6 +334,12 @@ def build_rubric(
                 + (" AND the ground-truth photoref/ images" if has_photoref else "")
                 + (" AND the latest physical QA iteration verbatim bench reports" if has_qa else "")
                 + ": hunt for missing features, mirrored text/polarity, prose misreads (e.g. flat vs sloped surfaces or superseded concepts), or unintended regressions."
+                + (
+                    " VERSION LEDGER ADVISORY: "
+                    + "; ".join(f"[{w['code']}] {w['message']}" for w in (version_audit_warnings or [])[:3])
+                    if version_audit_warnings
+                    else ""
+                )
             ),
         },
     ]
@@ -538,7 +545,26 @@ def build_packet(
         }
 
     visuals = collect_visuals(resolved_part, plate_dir, photoref_dir, primary_stem=primary_stem)
+    plated_geoms: list[str] = []
+    if plate_dir is not None and resolved_part is not None and (plate_dir / "plate_geom.txt").is_file():
+        rp_str = str(resolved_part.resolve())
+        for ln in (plate_dir / "plate_geom.txt").read_text(encoding="utf-8", errors="replace").splitlines():
+            parts_tok = ln.strip().split()
+            if len(parts_tok) < 2 or not re.fullmatch(r"[0-9a-f]{8,64}", parts_tok[0]):
+                continue
+            mp = Path(parts_tok[-1])
+            try:
+                if not str(mp.resolve()).startswith(rp_str + "/"):
+                    continue
+            except OSError:
+                continue
+            plated_geoms.append(parts_tok[0])
     packet["version_ledger"] = version_ledger.summarize_current(resolved_part) if resolved_part else None
+    packet["version_audit"] = (
+        version_ledger.audit_part(resolved_part, plated_geoms=plated_geoms or None)
+        if resolved_part
+        else None
+    )
     packet["visual_artifacts"] = visuals
     packet["adversarial_rubric"] = build_rubric(
         spec,
@@ -548,6 +574,7 @@ def build_packet(
         has_qa=packet["qa_latest"] is not None,
         island_warn=island_warn,
         missing_object_labels=missing_object_labels,
+        version_audit_warnings=(packet["version_audit"] or {}).get("warnings") if packet["version_audit"] else None,
     )
 
     # Estimate text token size cleanly (excluding image tokens).
@@ -577,6 +604,7 @@ def format_markdown(packet: dict[str, Any]) -> str:
     lines.append("## 1. Target & Deterministic State")
     lines.append(f"- Target: `{packet['target']}` (`kind={packet['target_kind']}`)")
     vl = packet.get("version_ledger")
+    va = packet.get("version_audit")
     if vl:
         lines.append(
             f"- Version ledger: `{vl['handle']} {vl['label']}` "
@@ -589,6 +617,12 @@ def format_markdown(packet: dict[str, Any]) -> str:
                 f"  - `{rv.get('id')}` ({rv.get('slug')}) deboss=`{rv.get('deboss')}`{alias} "
                 f"[{rv.get('status')}] {rv.get('date') or ''}"
             )
+    if va and va.get("warnings"):
+        lines.append("- **Version ledger (ADVISORY WARN):**")
+        for w in va["warnings"]:
+            lines.append(f"  - `[{w['code']}]` {w['message']}")
+            if w.get("fix"):
+                lines.append(f"    - Fix: `{w['fix']}`")
     lines.append(f"- `next_action`: `{na['action']}` · `state={na['state']}` · `stop={na['stop']}`")
     if na["blockers"]:
         lines.append("- **Blockers:**")

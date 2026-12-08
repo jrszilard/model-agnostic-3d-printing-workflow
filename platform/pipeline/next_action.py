@@ -145,6 +145,9 @@ def inspect(target):
                     r['version'] = vsum['label']
                     r['version_handle'] = vsum.get('handle')
                     cite('versions.yaml', f"current {vsum['label']} ({vsum['version_count']} recorded)")
+                va = _version_ledger.audit_part(p)
+                if va and va.get('warnings'):
+                    r['version_audit'] = va
             s = p / 'verify.stamp'
             state = 'NOT VERIFIED'
             if s.is_file():
@@ -177,6 +180,36 @@ def inspect(target):
         r['next'] = ['Ask: ' + r['question']]; return r
 
     r['kind'] = 'plate'
+    if _version_ledger is not None and (p / 'plate_geom.txt').is_file():
+        _pg_by_part: dict[Path, list[str]] = {}
+        try:
+            for _ln in (p / 'plate_geom.txt').read_text(encoding='utf-8', errors='replace').splitlines():
+                _toks = _ln.strip().split()
+                if len(_toks) < 2 or not re.fullmatch(r'[0-9a-f]{8,64}', _toks[0]):
+                    continue
+                _mp = Path(_toks[-1])
+                for _anc in [_mp.parent, *_mp.parents]:
+                    if (_anc / 'spec.yaml').is_file():
+                        _pg_by_part.setdefault(_anc.resolve(), []).append(_toks[0])
+                        break
+        except OSError:
+            pass
+        if _pg_by_part:
+            _first_part = next(iter(_pg_by_part))
+            vsum = _version_ledger.summarize_current(_first_part)
+            if vsum and vsum.get('label'):
+                r['version'] = vsum['label']
+                r['version_handle'] = vsum.get('handle')
+                cite(str(_first_part / 'versions.yaml'), f"current {vsum['label']} ({vsum['version_count']} recorded)")
+            _all_warnings: list[dict[str, str]] = []
+            _last_va = None
+            for _pd, _geoms in _pg_by_part.items():
+                _va = _version_ledger.audit_part(_pd, plated_geoms=_geoms or None)
+                if _va and _va.get('warnings'):
+                    _all_warnings.extend(_va['warnings'])
+                    _last_va = _va
+            if _all_warnings and _last_va is not None:
+                r['version_audit'] = {**_last_va, 'warnings': _all_warnings}
 
     def inventory_inputs():
         try:
@@ -336,6 +369,13 @@ def render(report):
     for key in ('unknown', 'blockers', 'next', 'review_paths'):
         if report[key]:
             lines += ['', key.upper() + ':', *('  - ' + s for s in report[key])]
+    va = report.get('version_audit')
+    if isinstance(va, dict) and va.get('warnings'):
+        lines += ['', 'VERSION LEDGER (advisory):']
+        for w in va['warnings']:
+            lines.append(f"  - [{w['code']}] {w['message']}")
+            if w.get('fix'):
+                lines.append(f"    Fix: {w['fix']}")
     return '\n'.join(lines)
 
 

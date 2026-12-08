@@ -785,6 +785,32 @@ $SPEC_PARTS
 EOF
   if [ "$nospec" != 0 ]; then echo "no_spec_ok=1"; fi; } > "$OUT/handoff.txt"
 echo
+echo "VERSION LEDGER (advisory — does not block legacy archives)"
+_vpy="$(dirname "$(readlink -f "$0")")/../versions.py"
+if [ -f "$_vpy" ] && [ -n "$SPEC_PARTS" ]; then
+    while IFS= read -r _sp; do
+        [ -n "$_sp" ] || continue
+        _sp_geoms=""
+        while IFS="$(printf '\t')" read -r _bg _bpd _brel; do
+            [ "$_bpd" = "$_sp" ] && [ -n "$_bg" ] && _sp_geoms="${_sp_geoms}${_sp_geoms:+ }$_bg"
+        done <<EOF2
+$BREP_ROWS
+EOF2
+        if [ -n "$_sp_geoms" ]; then
+            _va=$(python3 "$_vpy" audit "$_sp" --geoms "$_sp_geoms" 2>&1) || true
+        else
+            _va=$(python3 "$_vpy" audit "$_sp" 2>&1) || true
+        fi
+        if [ -n "$_va" ]; then
+            printf '%s\n' "$_va" | sed 's/^/  /'
+        fi
+    done <<EOF
+$SPEC_PARTS
+EOF
+else
+    echo "  (no spec-backed parts on this plate)"
+fi
+echo
 echo "=== HANDOFF COMPLETE ==="
 echo "Present the paths above to the human. Nothing may be uploaded until they approve;"
 echo "then send with:  APPROVED=1 send.sh [--start] $OUT/$WIRE"

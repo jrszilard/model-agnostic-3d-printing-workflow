@@ -54,6 +54,12 @@ LEGACY_CODE_RE = re.compile(
     r"sc\d+|tr\d+|tf\d+|tc\d+|cb\d+|cbt\d+|v\d+[a-z]?)(?:[-_]|$)",
     re.I,
 )
+# Ad-hoc legacy acronym codes ONLY (excludes universal v<N> / v<N><letter>).
+AD_HOC_CODE_RE = re.compile(
+    r"(?:^|[-_])(fa\d+|kc\d+|k\d+[a-z]?|r\d+[a-z]?|gd\d+|gr\d+|wc\d+|ol\d+|td\d+|sf\d+|ab\d+|fb\d+|"
+    r"sc\d+|tr\d+|tf\d+|tc\d+|cb\d+|cbt\d+)(?:[-_]|$)",
+    re.I,
+)
 
 VALID_STATUSES = (
     "draft",
@@ -309,6 +315,173 @@ def summarize_current(part_dir: Path) -> dict[str, Any] | None:
             for v in versions[-5:]
         ],
     }
+
+
+def audit_part(
+    part_dir: Path,
+    *,
+    plated_geoms: list[str] | None = None,
+) -> dict[str, Any]:
+    """Read-only advisory audit of `<part>/versions.yaml` and `VERSIONS.png`.
+
+    Flags:
+      - MISSING_LEDGER: no versions.yaml in the part directory
+      - UNRECORDED_GEOM: primary STL or plated geom_id is not recorded in versions.yaml
+      - STALE_CURRENT_GEOM: primary/plated geom_id matches an older version, not `current`
+      - MISSING_CONTACT_SHEET / STALE_CONTACT_SHEET: VERSIONS.png missing or older than versions.yaml
+      - LEGACY_ACRONYM_STEM: primary STL uses an un-grandfathered ad-hoc acronym (e.g. --r2-, --fa16-)
+
+    Advisory only; never modifies files or blocks deterministic gates.
+    """
+    part_dir = part_dir.resolve()
+    meta = _spec_meta(part_dir)
+    handle = str(meta.get("handle") or part_dir.name)
+    ledger_path = part_dir / LEDGER_NAME
+    sheet_path = part_dir / SHEET_NAME
+    primary_stl_rel = meta.get("primary_stl")
+    primary_stl_path = (part_dir / str(primary_stl_rel)) if primary_stl_rel else None
+    primary_geom = geom_id_of(primary_stl_path) if (primary_stl_path and primary_stl_path.is_file()) else None
+
+    doc = load_ledger(part_dir)
+    versions = [v for v in (doc.get("versions") or []) if isinstance(v, dict)] if doc else []
+    cur_id = str(doc.get("current") or "").strip().lower() if doc else ""
+    cur_entry = next((v for v in versions if str(v.get("id") or "").lower() == cur_id), None)
+    if cur_entry is None and versions:
+        cur_entry = versions[-1]
+        cur_id = str(cur_entry.get("id") or "").lower()
+
+    warnings: list[dict[str, str]] = []
+    record_hint = f"scripts/platform/versions.sh record {part_dir} --slug <2-4-word-slug>"
+    backfill_hint = f"scripts/platform/versions.sh backfill {part_dir} --write --render"
+    render_hint = f"scripts/platform/versions.sh render {part_dir}"
+
+    if not doc:
+        warnings.append(
+            {
+                "code": "MISSING_LEDGER",
+                "message": f"{handle}: no versions.yaml — this part has no human version ledger or VERSIONS.png yet.",
+                "fix": f"Record v1 ({record_hint}) or seed existing history ({backfill_hint}).",
+            }
+        )
+    else:
+        known_geoms: dict[str, str] = {}
+        for v in versions:
+            g = str(v.get("geom_id") or "").strip().lower()
+            if g:
+                known_geoms[g] = str(v.get("id") or "")
+
+        check_geoms: list[tuple[str, str]] = []
+        if primary_geom:
+            check_geoms.append(("primary STL", primary_geom.lower()))
+        for pg in plated_geoms or []:
+            pgl = str(pg or "").strip().lower()
+            if pgl and all(g != pgl for _, g in check_geoms):
+                check_geoms.append(("plated STL", pgl))
+
+        cur_geom = str((cur_entry or {}).get("geom_id") or "").strip().lower()
+        for src_label, g in check_geoms:
+            if g not in known_geoms:
+                cur_desc = f"{cur_id} ({cur_entry.get('slug')})" if cur_entry else "none"
+                warnings.append(
+                    {
+                        "code": "UNRECORDED_GEOM",
+                        "message": (
+                            f"{handle}: {src_label} geom {g} is not recorded in versions.yaml "
+                            f"(current recorded: {cur_desc})."
+                        ),
+                        "fix": record_hint,
+                    }
+                )
+            elif cur_geom and g != cur_geom:
+                matched_id = known_geoms[g]
+                warnings.append(
+                    {
+                        "code": "STALE_CURRENT_GEOM",
+                        "message": (
+                            f"{handle}: {src_label} geom {g} matches older {matched_id}, "
+                            f"not versions.yaml current ({cur_id}, geom {cur_geom})."
+                        ),
+                        "fix": (
+                            f"Confirm whether you intend to reprint {matched_id}, or record the new geometry with {record_hint}."
+                        ),
+                    }
+                )
+
+        if not sheet_path.is_file():
+            warnings.append(
+                {
+                    "code": "MISSING_CONTACT_SHEET",
+                    "message": f"{handle}: VERSIONS.png contact sheet has not been rendered yet.",
+                    "fix": render_hint,
+                }
+            )
+        else:
+            try:
+                if sheet_path.stat().st_mtime + 1.0 < ledger_path.stat().st_mtime:
+                    warnings.append(
+                        {
+                            "code": "STALE_CONTACT_SHEET",
+                            "message": f"{handle}: VERSIONS.png is older than versions.yaml.",
+                            "fix": render_hint,
+                        }
+                    )
+            except OSError:
+                pass
+
+    # Check whether primary_stl uses a new ad-hoc acronym stem (e.g. --r2-six-socket.stl)
+    if primary_stl_rel and "--" in Path(str(primary_stl_rel)).stem:
+        variant_part = Path(str(primary_stl_rel)).stem.split("--", 1)[1]
+        m_adhoc = AD_HOC_CODE_RE.search(variant_part)
+        if m_adhoc:
+            code = m_adhoc.group(1).lower()
+            grandfathered = any(
+                code in [a.lower() for a in _entry_aliases(v)]
+                and str(v.get("geom_id") or "").lower() == (primary_geom or "").lower()
+                for v in versions
+            )
+            if not grandfathered:
+                warnings.append(
+                    {
+                        "code": "LEGACY_ACRONYM_STEM",
+                        "message": (
+                            f"{handle}: primary_stl '{primary_stl_rel}' uses ad-hoc code '{code.upper()}' "
+                            "instead of universal v<N>-<slug> (or --coupon-<slug>)."
+                        ),
+                        "fix": (
+                            "Avoid inventing new acronym prefixes (R1/R2/FA/KC/OL); "
+                            "use `<handle>--v<N>-<slug>.stl` on the next geometry revision and record legacy_code if keeping history."
+                        ),
+                    }
+                )
+
+    return {
+        "part_dir": str(part_dir),
+        "handle": handle,
+        "ledger_exists": bool(doc),
+        "ledger_path": str(ledger_path),
+        "contact_sheet_exists": sheet_path.is_file(),
+        "contact_sheet_path": str(sheet_path),
+        "primary_stl": str(primary_stl_rel) if primary_stl_rel else None,
+        "primary_geom_id": primary_geom,
+        "recorded_current_id": cur_id or None,
+        "recorded_current_geom_id": str((cur_entry or {}).get("geom_id") or "") or None,
+        "status": "WARN" if warnings else "OK",
+        "warnings": warnings,
+    }
+
+
+def _format_audit(audit: dict[str, Any]) -> str:
+    handle = audit["handle"]
+    if audit["status"] == "OK":
+        cur = audit.get("recorded_current_id") or "?"
+        geom = audit.get("primary_geom_id") or audit.get("recorded_current_geom_id") or "-"
+        return f"OK  {handle} {cur} · geom {geom} · versions.yaml + VERSIONS.png current"
+    lines: list[str] = []
+    for w in audit["warnings"]:
+        lines.append(f"WARN [{w['code']}] {w['message']}")
+        if w.get("fix"):
+            lines.append(f"     Fix: {w['fix']}")
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -939,6 +1112,25 @@ def _draw_pill(draw: Any, x: int, y: int, text: str, font: Any, bg: str, fg: str
     return w
 
 
+def _fit_text(draw: Any, text: str, font: Any, max_w: int) -> str:
+    """Truncate text cleanly to fit inside max_w pixels."""
+    if not text:
+        return ""
+    bbox = draw.textbbox((0, 0), text, font=font)
+    if (bbox[2] - bbox[0]) <= max_w:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        cand = text[:mid].rstrip() + "…"
+        cb = draw.textbbox((0, 0), cand, font=font)
+        if (cb[2] - cb[0]) <= max_w:
+            lo = mid
+        else:
+            hi = mid - 1
+    return (text[:lo].rstrip() + "…") if lo > 0 else "…"
+
+
 def render_contact_sheet(
     part_dir: Path,
     *,
@@ -982,17 +1174,19 @@ def render_contact_sheet(
     draw.rectangle([0, 0, width, header_h], fill="#1C2530")
     handle = str(doc.get("handle") or part_dir.name)
     title = str(doc.get("title") or handle)
-    header_title = f"{title}  [{handle}]"
-    if len(header_title) > 90:
-        header_title = header_title[:89] + "…"
+    max_header_w = width - margin * 2
+    header_title = _fit_text(draw, f"{title}  [{handle}]", f_title, max_header_w)
     draw.text((margin, 16), header_title, fill="#FFFFFF", font=f_title)
 
     cur_entry = next((v for v in versions if str(v.get("id") or "").lower() == cur_id), versions[-1] if versions else None)
     cur_desc = f"{cur_entry.get('id')} ({cur_entry.get('slug')})" if cur_entry else "none"
-    subtitle = (
+    subtitle = _fit_text(
+        draw,
         f"part_id: {doc.get('part_id') or part_dir.name}   ·   "
         f"{len(versions)} version{'s' if len(versions) != 1 else ''}   ·   "
-        f"current: {cur_desc}   ·   point by: \"{handle} vN\""
+        f"current: {cur_desc}   ·   point by: \"{handle} vN\"",
+        f_sub,
+        max_header_w,
     )
     draw.text((margin, 50), subtitle, fill="#C7D2E0", font=f_sub)
 
@@ -1693,6 +1887,24 @@ def _cmd_sync_tag(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_audit(args: argparse.Namespace) -> int:
+    geoms: list[str] = []
+    for raw in args.geom or []:
+        for tok in str(raw).split():
+            if tok.strip():
+                geoms.append(tok.strip())
+    if args.geoms:
+        for tok in str(args.geoms).split():
+            if tok.strip():
+                geoms.append(tok.strip())
+    res = audit_part(Path(args.part), plated_geoms=geoms or None)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(_format_audit(res))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Human-first part version ledger (versions.yaml), resolver, and VERSIONS.png contact sheet."
@@ -1762,6 +1974,13 @@ def build_parser() -> argparse.ArgumentParser:
     pst.add_argument("--note", help="Optional note update")
     pst.add_argument("--no-render", action="store_true")
     pst.set_defaults(func=_cmd_sync_tag)
+
+    paud = sub.add_parser("audit", help="Read-only advisory check of versions.yaml + VERSIONS.png freshness")
+    paud.add_argument("part", help="Part directory")
+    paud.add_argument("--geom", action="append", help="Plated geom_id (repeatable)")
+    paud.add_argument("--geoms", help="Whitespace-separated plated geom_ids")
+    paud.add_argument("--json", action="store_true")
+    paud.set_defaults(func=_cmd_audit)
 
     return p
 

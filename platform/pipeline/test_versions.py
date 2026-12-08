@@ -269,6 +269,69 @@ class VersionsLedgerTests(unittest.TestCase):
             res_alias = evidence_query.search_evidence(db, "k72b", table="docs")
             self.assertGreaterEqual(len(res_alias["docs"]), 1)
 
+    def test_audit_flags_missing_ledger_unrecorded_geom_and_adhoc_stems(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, part = self._init_repo_with_part(Path(tmp), "parts/storage/roller-demo", "roller-demo")
+            # Switch primary_stl to an ad-hoc acronym stem (like --r2-six-socket.stl) with no versions.yaml
+            ad_hoc_stl = part / "stl" / "roller-demo--r2-six-socket.stl"
+            ad_hoc_stl.write_bytes(b"solid r2\nendsolid r2\n")
+            spec_text = (part / "spec.yaml").read_text(encoding="utf-8").replace(
+                "primary_stl: stl/roller-demo.stl",
+                "primary_stl: stl/roller-demo--r2-six-socket.stl",
+            )
+            (part / "spec.yaml").write_text(spec_text, encoding="utf-8")
+
+            # 1. Missing ledger + ad-hoc acronym stem both flagged loudly
+            aud = versions.audit_part(part)
+            self.assertEqual(aud["status"], "WARN")
+            codes = {w["code"] for w in aud["warnings"]}
+            self.assertIn("MISSING_LEDGER", codes)
+            self.assertIn("LEGACY_ACRONYM_STEM", codes)
+
+            # review_packet and next_action surface the advisory warnings cleanly
+            pkt = review_packet.build_packet(part, state_dir=Path(tmp) / ".iterate")
+            self.assertEqual(pkt["version_audit"]["status"], "WARN")
+            self.assertEqual(len(pkt["adversarial_rubric"]), 5)
+            md = review_packet.format_markdown(pkt)
+            self.assertIn("MISSING_LEDGER", md)
+            self.assertIn("LEGACY_ACRONYM_STEM", md)
+
+            na = next_action.inspect(part)
+            self.assertEqual(na["version_audit"]["status"], "WARN")
+            self.assertIn("VERSION LEDGER (advisory):", next_action.render(na))
+
+            # 2. Record v1 with legacy_code=r2 -> grandfathers the legacy stem and clears all warnings
+            versions.record_version(part, slug="six-socket-frame", legacy_code="r2", status="draft")
+            aud_ok = versions.audit_part(part)
+            self.assertEqual(aud_ok["status"], "OK")
+            self.assertEqual(aud_ok["warnings"], [])
+
+            # 3. Mutate the STL bytes without recording a new version -> UNRECORDED_GEOM warning
+            ad_hoc_stl.write_bytes(b"solid r2_modified\nendsolid r2_modified\n")
+            aud_stale = versions.audit_part(part)
+            self.assertEqual(aud_stale["status"], "WARN")
+            self.assertIn("UNRECORDED_GEOM", {w["code"] for w in aud_stale["warnings"]})
+
+            # 4. Removing VERSIONS.png flags MISSING_CONTACT_SHEET
+            (part / "VERSIONS.png").unlink()
+            aud_sheet = versions.audit_part(part)
+            self.assertIn("MISSING_CONTACT_SHEET", {w["code"] for w in aud_sheet["warnings"]})
+
+            # 5. Plate with 3-column plate_geom.txt resolves part and flags UNRECORDED_GEOM in next_action + review_packet
+            plate = repo / "build" / "storage" / "roller-demo" / "v1-p1"
+            plate.mkdir(parents=True)
+            fake_geom = "deadbeef"
+            (plate / "plate_geom.txt").write_text(
+                f"{fake_geom}  {'deadbeef' * 8}  {ad_hoc_stl}\nversion=main@abc1234\n",
+                encoding="utf-8",
+            )
+            (plate / "verify_slice.txt").write_text("PASS\n", encoding="utf-8")
+            na_plate = next_action.inspect(plate)
+            self.assertEqual(na_plate["version_audit"]["status"], "WARN")
+            self.assertIn("UNRECORDED_GEOM", {w["code"] for w in na_plate["version_audit"]["warnings"]})
+            pkt_plate = review_packet.build_packet(plate, state_dir=Path(tmp) / ".iterate")
+            self.assertIn("UNRECORDED_GEOM", {w["code"] for w in pkt_plate["version_audit"]["warnings"]})
+
 
 if __name__ == "__main__":
     unittest.main()
