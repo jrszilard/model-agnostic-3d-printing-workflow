@@ -913,3 +913,78 @@ class VerifyStampRecording(unittest.TestCase):
         with open(stl, "rb") as stream:
             digest = hashlib.sha256(stream.read()).hexdigest()
         self.assertIn("stl=%s stl/hose-clip.stl" % digest[:8], self.stamp(part))
+
+
+class CrossPartPreviewHandoffTests(unittest.TestCase):
+    """Cross-part & repeated-model plates resolve previews from each model's owning part dir."""
+
+    def test_cross_part_and_repeated_models_resolve_per_part_previews(self):
+        td = tempfile.TemporaryDirectory(); self.addCleanup(td.cleanup)
+        root = td.name
+        out = os.path.join(root, "build"); os.makedirs(out)
+        frame_dir = os.path.join(root, "parts", "frame")
+        shim_dir = os.path.join(root, "parts", "shims")
+        os.makedirs(os.path.join(frame_dir, "preview"))
+        os.makedirs(os.path.join(shim_dir, "preview"))
+
+        frame_stl = os.path.join(frame_dir, "stl", "frame.stl")
+        shim_stl = os.path.join(shim_dir, "stl", "shim-04.stl")
+        shim_body = STL.replace("vertex 1 0 0", "vertex 2 0 0")
+        frame_sha = write_stl(frame_stl, STL)
+        shim_sha = write_stl(shim_stl, shim_body)
+
+        spec_frame = (
+            "part_id: test/frame\nprimary_stl: stl/frame.stl\n"
+            "dimensions:\n  - {name: span, nominal: 10, tol: 0.1, provenance: measured, fit_critical: false}\n"
+        )
+        spec_shim = (
+            "part_id: test/shims\nprimary_stl: stl/shim-04.stl\n"
+            "dimensions:\n  - {name: thick, nominal: 0.4, tol: 0.05, provenance: measured, fit_critical: false}\n"
+        )
+        with open(os.path.join(frame_dir, "spec.yaml"), "w") as f:
+            f.write(qualify_spec(spec_frame))
+        with open(os.path.join(shim_dir, "spec.yaml"), "w") as f:
+            f.write(qualify_spec(spec_shim))
+
+        write_verdict(frame_dir, ["stl/frame.stl"])
+        write_verdict(shim_dir, ["stl/shim-04.stl"])
+        with open(os.path.join(frame_dir, "preview", "frame.stamp"), "w") as f:
+            f.write("geom=%s\nsha256=%s\nsource=%s\n" % (frame_sha[:8], frame_sha, frame_stl))
+        with open(os.path.join(frame_dir, "preview", "frame_iso.png"), "wb") as f:
+            f.write(b"png")
+        with open(os.path.join(shim_dir, "preview", "shim-04.stamp"), "w") as f:
+            f.write("geom=%s\nsha256=%s\nsource=%s\n" % (shim_sha[:8], shim_sha, shim_stl))
+        with open(os.path.join(shim_dir, "preview", "shim-04_iso.png"), "wb") as f:
+            f.write(b"png")
+
+        with open(os.path.join(out, "plate_1.gcode"), "w") as f:
+            f.write(IDENTIFIED_GCODE)
+        with open(os.path.join(out, "supports.png"), "wb") as f:
+            f.write(b"png")
+        with open(os.path.join(out, "verify_slice.txt"), "w") as f:
+            f.write("PASS\n")
+        with open(os.path.join(out, "plate_parts.txt"), "w") as f:
+            f.write(f"{frame_stl}\n{shim_stl}\n{shim_stl}\n")
+        with open(os.path.join(out, "plate_geom.txt"), "w") as f:
+            f.write(
+                f"{frame_sha[:8]}  {frame_sha}  {frame_stl}\n"
+                f"{shim_sha[:8]}  {shim_sha}  {shim_stl}\n"
+                f"{shim_sha[:8]}  {shim_sha}  {shim_stl}\n"
+                "version=test\n"
+            )
+        ensure_future_plate(out)
+
+        res = subprocess.run([HANDOFF, out, frame_dir], cwd=root, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertEqual(res.stdout.count("preview/shim-04_iso.png"), 1, res.stdout)
+        self.assertIn("preview/frame_iso.png", res.stdout)
+        manifest = json.loads(Path(out, "qualification_manifest.json").read_text())
+        self.assertEqual({row["part_id"] for row in manifest["parts"]}, {"test/frame", "test/shims"})
+
+        # Removing the companion part's preview stamp must block at exit 10 naming that part.
+        os.unlink(os.path.join(shim_dir, "preview", "shim-04.stamp"))
+        res2 = subprocess.run([HANDOFF, out, frame_dir], cwd=root, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(res2.returncode, 10, res2.stdout)
+        self.assertIn("parts/shims/preview/shim-04", res2.stdout)

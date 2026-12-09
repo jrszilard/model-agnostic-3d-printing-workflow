@@ -36,10 +36,12 @@ when both are committed. The recorded scope is not a claim that the whole reposi
 Do not park unrelated work, synthesize producer records or transfer path-bound authority.
 
 Preparation creates the complete review set (5-view renders and zero-support plots),
-records keys/output hashes/durations in `<plate>/preparation.json`, and performs a fresh final
+records keys/output hashes/durations in `<plate>/preparation.json` (plus cross-plate part-level
+`verify`/`render` reuse in `build/.producers/<part>/stage_cache.json`), and performs a fresh final
 handoff. One changed-input repair needs `--repair-reason`; additional passes need
-`--escalate-reason`. The Python/CadQuery producer and one-primary-model coordinator are the initial
-supported path. Exact syntax, limitations and invalidation rules: [preparation](../../docs/preparation.md).
+`--escalate-reason`. Recipes default to one primary STL and also support `models:` for multi-copy
+or cross-part plates composed directly from existing verified STLs. Exact syntax, limitations and
+invalidation rules: [preparation](../../docs/preparation.md).
 
 ## Explicit digital-only evaluation API
 

@@ -268,36 +268,63 @@ if have "$OUT/plate_1.gcode"; then
     fi
 fi
 if [ -n "$PART" ]; then
-    shopt -s nullglob
-    pv=("$PART"/preview/*.png)
-    shopt -u nullglob
-    if [ ${#pv[@]} -gt 0 ]; then
-        # Drive this from the PLATE, not from the directory. A part dir holds previews for every
-        # component (pegboard-canister-holder has four) plus hero shots and mockups that render.sh
-        # never made; checking all of them against a one-component plate refuses every honest
-        # handoff and trains you to run with UNSTAMPED_OK=1, disabling the real check.
-        # What must hold: each part ON THIS PLATE has a preview depicting THIS geometry.
-        if [ -n "$PLATE_GEOMS" ]; then
-            while read -r pg psha ppath; do
-                case "$pg" in version=*|"") continue;; esac
-                pb=$(basename "$ppath"); pb=${pb%.stl}
-                pst="$PART/preview/$pb.stamp"
-                sg=$(stamp_get "$pst" geom)
-                if [ -z "$sg" ]; then
-                    row "$PART/preview/${pb}_{iso,top,front}.png" "*** NO STAMPED PREVIEW for plate part $pb ***"
-                    [ "${UNSTAMPED_OK:-0}" = 1 ] || mism=1
-                elif [ "$sg" = "$pg" ]; then
-                    for v in iso top front; do
-                        [ -f "$PART/preview/${pb}_$v.png" ] && row "$PART/preview/${pb}_$v.png" "preview [geom $sg] OK"
-                    done
-                else
-                    row "$PART/preview/${pb}_iso.png" "*** STALE: preview is geom $sg, plate is $pg ***"
-                    mism=1
-                fi
-            done < "$OUT/plate_geom.txt"
-        fi
-        # Everything else in preview/ is context — other components, hero shots, mockups. Shown so
-        # it is on the table, never a block: it is not claiming to depict this plate.
+    # Drive this from the PLATE, not from one directory. A part dir holds previews for every
+    # component (pegboard-canister-holder has four) plus hero shots and mockups that render.sh
+    # never made; checking all of them against a one-component plate refuses every honest
+    # handoff and trains you to run with UNSTAMPED_OK=1, disabling the real check.
+    # What must hold: each distinct part ON THIS PLATE has a preview depicting THIS geometry in
+    # its own owning part directory (falling back to $PART when the model has no spec ancestor).
+    if [ -n "$PLATE_GEOMS" ]; then
+        _pv_seen=""
+        _pv_missing_dirs=""
+        while read -r pg psha ppath; do
+            case "$pg" in version=*|"") continue;; esac
+            [ -n "$ppath" ] || continue
+            _mp=$(abs_model "$ppath")
+            _pdir=$(spec_ancestor "$_mp" || printf '%s' "$PART")
+            pb=$(basename "$_mp"); pb=${pb%.stl}
+            _pvk="${_pdir}|${pb}|${pg}"
+            case "
+$_pv_seen
+" in *"
+$_pvk
+"*) continue;; esac
+            _pv_seen="${_pv_seen}${_pv_seen:+
+}$_pvk"
+            shopt -s nullglob
+            _dpv=("$_pdir"/preview/*.png)
+            shopt -u nullglob
+            if [ ${#_dpv[@]} -eq 0 ]; then
+                case "
+$_pv_missing_dirs
+" in *"
+$_pdir
+"*) ;; *)
+                    _pv_missing_dirs="${_pv_missing_dirs}${_pv_missing_dirs:+
+}$_pdir"
+                    row "$_pdir/preview/*.png" "*** MISSING — run preview/render.sh ***"
+                    miss=1
+                ;; esac
+                continue
+            fi
+            pst="$_pdir/preview/$pb.stamp"
+            sg=$(stamp_get "$pst" geom)
+            if [ -z "$sg" ]; then
+                row "$_pdir/preview/${pb}_{iso,top,front}.png" "*** NO STAMPED PREVIEW for plate part $pb ***"
+                [ "${UNSTAMPED_OK:-0}" = 1 ] || mism=1
+            elif [ "$sg" = "$pg" ]; then
+                for v in iso top front; do
+                    [ -f "$_pdir/preview/${pb}_$v.png" ] && row "$_pdir/preview/${pb}_$v.png" "preview [geom $sg] OK"
+                done
+            else
+                row "$_pdir/preview/${pb}_iso.png" "*** STALE: preview is geom $sg, plate is $pg ***"
+                mism=1
+            fi
+        done < "$OUT/plate_geom.txt"
+        # Everything else in $PART/preview/ is context — other components, hero shots, mockups.
+        shopt -s nullglob
+        pv=("$PART"/preview/*.png)
+        shopt -u nullglob
         for f in "${pv[@]}"; do
             case "$f" in *_labelled.png) continue ;; esac
             b=$(basename "$f" .png); b=${b%_iso_back}; b=${b%_iso}; b=${b%_top}; b=${b%_front}; b=${b%_back}
@@ -306,7 +333,17 @@ if [ -n "$PART" ]; then
             row "$f" "context (not on this plate)"
         done
     else
-        row "$PART/preview/*.png" "*** MISSING — run preview/render.sh ***"; miss=1
+        shopt -s nullglob
+        pv=("$PART"/preview/*.png)
+        shopt -u nullglob
+        if [ ${#pv[@]} -gt 0 ]; then
+            for f in "${pv[@]}"; do
+                case "$f" in *_labelled.png) continue ;; esac
+                row "$f" "context (not on this plate)"
+            done
+        else
+            row "$PART/preview/*.png" "*** MISSING — run preview/render.sh ***"; miss=1
+        fi
     fi
 fi
 

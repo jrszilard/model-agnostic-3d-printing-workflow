@@ -5,6 +5,13 @@ kind: <bench-experiment|prototype|release>
 objective: <one bounded question or acceptance objective>
 stop_condition: <evidence that ends preparation and the human test that follows>
 plate: build/<unique-plate>
+# Optional: compose multiple existing verified STLs / copies on one plate without a wrapper part.
+# Every entry must point to a committed part's primary_stl or declared build.outputs.
+# models:
+#   - qty: 1
+#   - part: parts/<category>/<companion-part>
+#     stl: stl/<declared-output>.stl
+#     qty: 2
 slice_args:
   - --machine
   - <installed machine preset>

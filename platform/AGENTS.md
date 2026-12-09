@@ -63,10 +63,14 @@ Formal plans/TDD remain appropriate for changes to the pipeline software itself.
 7. **Artifacts live with their canonical owner.** Resolve it before CAD; linked worktrees are not
    physical delivery roots. A consuming venture writes plates to its own `build/`, not the shared
    bench. Use `pipeline/prepare/prepare.sh` through the consumer wrapper for bounded preparation
-   (see `../docs/preparation.md`). Part + declared dependency source identity replaces whole-repo
-   cleanliness: never stash, reset, stage or finish unrelated parts to get a handoff. Missing/stale
-   producer evidence blocks. One pass plus one reasoned repair, then explicit escalation; READY
-   means STOP, not an invitation to add research or send.
+   (see `../docs/preparation.md`). To add existing verified models or extra copies to a new plate,
+   declare `models:` in `prepare.yaml` instead of creating a synthetic packer wrapper part; keep
+   reusable accessories (shims, shoes, clips shared across revisions) in their own small part
+   directory so updating a parent revision never orphans their producer coverage. Part + declared
+   dependency source identity replaces whole-repo cleanliness: never stash, reset, stage or finish
+   unrelated parts to get a handoff. Missing/stale producer evidence blocks. One pass plus one
+   reasoned repair, then explicit escalation; READY means STOP, not an invitation to add research
+   or send.
 8. **AI models and datasets are advisory inputs, not design authority.** Retrieved examples,
    benchmark output, and vision-intake drafts may inform a human-written or human-reviewed source
    change, but they never satisfy probes, dimension provenance, fit-critical checks, or handoff.
@@ -106,5 +110,9 @@ file exists at that exact path before presenting the handoff.
 
 ## Software changes
 
-Run `pipeline/test.sh` before committing pipeline changes. Preserve fail-closed defaults, exercise
-both success and failure paths, and update `pipeline/README.md` when an entry point changes.
+Run `pipeline/test.sh` before committing changes to **pipeline software** (`platform/pipeline/`,
+`parts/_lib/`, `scripts/`). **Do NOT run `pipeline/test.sh` during ordinary part-only or
+plate-only jobs** where no workflow scripts changed — validate the active part/plate with
+`verify.sh`, `verify-slice.sh`, `prepare.sh`, and `handoff.sh` instead. Preserve fail-closed
+defaults, exercise both success and failure paths, and update `pipeline/README.md` when an entry
+point changes.

@@ -117,10 +117,27 @@ Recipes are trusted local source, not a security sandbox. The coordinator does n
 call send, run autonomous fixes or contact a printer. It strips inherited `APPROVED`, `FORCE` and
 `*_OK` bypass flags. Domain checks/generators must also remain preparation-only.
 
-The initial coordinator prepares **one part's primary STL**, which may contain many detached
-samples. Its count comes from the valid primary STEP, not the number of input files. The normal
-slice/handoff stages still support multi-input plates; non-primary exports need their own explicit
-count evidence rather than borrowing the primary STEP's count. CAD views use export coordinates;
+The coordinator defaults to **one part's primary STL** (which may contain many detached samples),
+and also supports optional **`models:`** composition in `prepare.yaml` to combine existing verified
+STLs and repeat copies on one plate without authoring a synthetic wrapper part:
+
+```yaml
+models:
+  - qty: 1                                           # defaults to this part's primary_stl
+  - part: parts/<category>/<companion-part>          # optional; defaults to this recipe's part
+    stl: stl/<declared-output>.stl                   # optional; defaults to that part's primary_stl
+    qty: 2                                           # integer >= 1; defaults to 1
+```
+
+Every `models:` entry must belong to a committed part in this checkout, at least one entry must
+belong to the recipe's owning part, and every `stl` must be declared in that part's `primary_stl`
+or `build.outputs` so producer coverage stays unbroken. Prefer keeping reusable accessories (shims,
+shoes, clips shared across parent revisions) in their own small part directory so revising a parent
+part (`v1 → v2`) never orphans companion STLs from its `build_manifest.json`. `slice.sh` arranges
+and labels all expanded models (`arrange.py` + `--label-pieces`), and `handoff.sh` checks each
+model's preview stamp and `verify.stamp` in its own owning part directory. Primary-STL entries sum
+exact STEP solid counts; non-primary `build.outputs` entries leave `physical_samples` unresolved
+and rely on `plate-inventory.json` for exact per-ID piece counts. CAD views use export coordinates;
 the support plot depicts the actual sliced pose. Neither is a physical fit claim.
 
 ## Complete artifacts and safe reuse
@@ -132,12 +149,17 @@ blocker report. A failed CAD gate does not proceed to slicing. Required old outp
 before a producer reruns, so a best-effort render cannot inherit yesterday's missing drawing.
 
 `<plate>/preparation.json` records stage keys, every output SHA, actions/durations, attempts and
-READY/BLOCKED state. Keys use relevant producer inputs, dependencies, executable/code hashes,
-package/resource identity, settings/preset bytes and post-hook hashes—not mtime or global HEAD.
+READY/BLOCKED state. Part-owned `verify` and `render` stage records are also mirrored in
+`build/.producers/<part>/stage_cache.json` under the same exact input/tool/code/artifact-SHA keys,
+so composing a **new** plate from unchanged verified parts reuses `build`, `verify`, and `render`
+immediately and runs only `slice`, `verify-slice`, `supports`, and `handoff`. Keys use relevant
+producer inputs, dependencies, executable/code hashes, package/resource identity, settings/preset
+bytes and post-hook hashes—not mtime or global HEAD.
 
 | Change | Reused / invalidated |
 |---|---|
 | Nothing relevant | Reuse build/verify/views/slice/plots; run final readiness/identity/handoff again |
+| New plate dir adding copies/existing verified parts (`models:`) | Reuse build/verify/views across plates; run slice, verify-slice, supports, and fresh handoff |
 | Unrelated part/docs or HEAD only | No invalidation |
 | Generator/spec/CAD dependency | New producer required; all affected geometry stages invalidated |
 | Recipe process/material/presets only | CAD and CAD views/checks reused; slice and affected final-G-code stages run |
