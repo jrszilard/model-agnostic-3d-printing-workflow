@@ -125,8 +125,8 @@ the support plot depicts the actual sliced pose. Neither is a physical fit claim
 
 ## Complete artifacts and safe reuse
 
-The coordinator owns build, exact verify + declared checks, five stamped views, three labelled
-orthographic drawings and label map, 3MF/G-code/config/identity, deterministic slice verification,
+The coordinator owns build, exact verify + declared checks, five stamped views,
+3MF/G-code/config/identity, deterministic slice verification,
 and the support plot **even for zero support**. Independent review failures are collected in one
 blocker report. A failed CAD gate does not proceed to slicing. Required old outputs are removed
 before a producer reruns, so a best-effort render cannot inherit yesterday's missing drawing.

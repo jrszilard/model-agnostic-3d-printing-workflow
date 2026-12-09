@@ -50,7 +50,7 @@ structure without pretending an original exists.
 5. **Keep one geometry source and probe the final solid.** A generator that re-reads derived
    geometry, merges meshes, or silently drops a feature must fail on an exact invariant, not pass
    because it is manifold.
-6. **Present labelled geometry for revision.** Labelled drawings plus exact probes turn prose
+6. **Use coded parts maps and annotated photo references for revision.** Colour-coded parts maps (`docs/<part>-parts-map.png`), annotated `photoref/` photos, and exact probes turn prose
    feedback into an unambiguous parameter change.
 
 ## Review loop for replication and creation

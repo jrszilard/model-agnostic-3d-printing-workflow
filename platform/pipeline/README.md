@@ -35,7 +35,7 @@ and external dependency identities. A changed generator cannot reuse yesterday's
 when both are committed. The recorded scope is not a claim that the whole repository is clean.
 Do not park unrelated work, synthesize producer records or transfer path-bound authority.
 
-Preparation creates the complete review set (including labelled drawings and zero-support plots),
+Preparation creates the complete review set (5-view renders and zero-support plots),
 records keys/output hashes/durations in `<plate>/preparation.json`, and performs a fresh final
 handoff. One changed-input repair needs `--repair-reason`; additional passes need
 `--escalate-reason`. The Python/CadQuery producer and one-primary-model coordinator are the initial
@@ -450,7 +450,7 @@ openscad -o preview.png --imgsize=800,800 --viewall --autocenter --camera=0,0,0,
 ```
 
 ## Digital iteration loop (`iterate.py` / `iterate.sh`)
-Collapses `build.sh → verify.sh → render.sh → labelmap.json summary` into **one deterministic
+Collapses `build.sh → verify.sh → render.sh` into **one deterministic
 command** returning a compact (<40-line) numeric digest (or `--json`). Designed to cut multi-turn
 token burn across any model tier while enforcing two execution guardrails:
 
@@ -464,8 +464,8 @@ token burn across any model tier while enforcing two execution guardrails:
   `<part>/.iterate/strikes.json`. On the second consecutive hit, returns `ITERATE_RESULT: ESCALATE`
   (exit `20`) so low-cost execution stops looping and escalates a compact diagnosis packet. Passing
   (`PASS`/`DEBT`) or `--reset-strikes` clears the counter.
-- **Numeric geometry before pixels:** summarizes `<stem>.labelmap.json` (face counts by kind plus
-  top labelled face IDs, areas, radii, centroids, and normals) so execution models can debug B-rep
+- **Numeric geometry before pixels:** summarizes B-rep scalars, failed dimensions, and failed
+  probes so execution models can debug B-rep
   geometry without loading 5–8 preview PNGs on every pass.
 
 ```bash
@@ -487,9 +487,9 @@ python3 platform/pipeline/review_packet.py <part_or_plate_dir> [--part <part_dir
 python3 platform/pipeline/review_packet.py <part_or_plate_dir> --json
 ```
 Includes: live `next_action.py` state, `spec.yaml` + `spec_lock` drift diff + `qualification_check`
-errors/warnings, bounded generator source, `verify.stamp` + `labelmap.json` summary, plate handoff /
+errors/warnings, bounded generator source, `verify.stamp` summary, plate handoff /
 inventory / `geom-diff` reports (when given a plate dir), **exact verified visible disk paths** to
-labelled drawings, 5-view renders, `supports.png`, `photoref/` images, and latest `qa/iterations/`,
+5-view renders, coded parts maps (`docs/*parts-map*.png`), `supports.png`, `photoref/` images, and latest `qa/iterations/`,
 plus a 5-point adversarial fault-hunting rubric that separates blocking geometry/orientation/safety
 defects (`REVISE`) from non-blocking probe-hardening ideas (`READY_FOR_HUMAN` with `ADVISORY`).
 Strictly advisory (`platform/AGENTS.md` Rule #8); never overrides a failed deterministic gate or

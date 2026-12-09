@@ -127,49 +127,11 @@ if [ "$_view_rc" != 0 ]; then
     exit 1
 fi
 # Stamp: these PNGs depict THESE bytes. handoff.sh refuses if the plate was sliced from others.
+# Also remove any legacy *_labelled.png / *_labelled.stamp / *.labels.json / *.labelmap.json left
+# over from older renders so stale face-ID wireframes never clutter preview/ or consume tokens.
+rm -f "$OUT/${b}"_{top,front,side}_labelled.png \
+      "$OUT/${b}"_{top,front,side}_labelled.stamp \
+      "$OUT/${b}"_{top,front,side}.labels.json \
+      "$OUT/${b}.labelmap.json"
 write_stamp "$OUT/${b}.stamp" "$STL" "views=${b}_iso.png ${b}_iso_back.png ${b}_top.png ${b}_front.png ${b}_back.png"
 echo "rendered $OUT/${b}_{iso,iso_back,top,front,back}.png   [geom $(geom_id "$STL")]"
-
-# --- labelled decision drawings, automatically ----------------------------------------------------
-# A bare render can only be discussed in prose: "the front left face, slightly above the peg".
-# That sentence is a guess the next revision acts on, and resolving it is the dominant published
-# failure mode in text-to-CAD. A labelled drawing turns it into "F16", which is not ambiguous.
-#
-# Generated HERE, not by a separate command, because a separate command does not get run. Every
-# preview now carries its labelled counterpart, so presenting geometry for a design decision never
-# requires remembering an extra step.
-#
-# Best-effort by design: it needs a STEP (a mesh has no faces) and freecadcmd. An OpenSCAD-only
-# part or a missing kernel skips it with a note and does NOT fail the render.
-_step=$(dirname "$(readlink -f "$STL")")/../step/$b.step
-if [ -f "$_step" ] && command -v "${FREECADCMD:-freecadcmd}" >/dev/null 2>&1; then
-    _here=$(dirname "$(readlink -f "$0")")
-    # ONE freecadcmd for all three views. Reading and cataloguing the STEP does not depend on the
-    # view -- only annotations_for_view does, and it is a comprehension over rows already in memory
-    # -- so the old per-view loop re-read and re-tessellated the same STEP three times and rewrote
-    # the identical labelmap.json three times.
-    if STEP="$_step" LABEL_VIEW=top,front,side LABEL_OUT="$OUT" LABEL_MAX="${LABEL_MAX:-14}" \
-           "${FREECADCMD:-freecadcmd}" "$_here/label-map.py" >/dev/null 2>&1; then
-        # plan-drawing.py imports matplotlib+pyplot+numpy at module scope: ~505 ms of import to do
-        # ~338 ms of drawing, three times over. Forking the three is safe only after the
-        # canonicalisation hoist above -- plan-drawing.py used to rewrite the STL in place per view,
-        # and three children racing on one non-atomic truncate+write is how a drawing came to record
-        # the sha256 of a half-written file.
-        _draw_pids=()
-        for _view in top front side; do
-            python3 "$_here/plan-drawing.py" "$STL" "$OUT/${b}_${_view}_labelled.png" \
-                --view "$_view" --title "$b — $_view · faces labelled from the STEP" \
-                --annotations "$OUT/${b}_${_view}.labels.json" >/dev/null 2>&1 &
-            _draw_pids+=("$!")
-        done
-        # Best-effort, exactly as before: a drawing that fails is reported by its absence below,
-        # never by failing the render. The five review views are the required artifact.
-        for _p in "${_draw_pids[@]}"; do wait "$_p" || :; done
-    fi
-    if [ -f "$OUT/${b}.labelmap.json" ]; then
-        echo "labelled  $OUT/${b}_{top,front,side}_labelled.png   ids -> $OUT/${b}.labelmap.json"
-        echo "          present THESE for a design decision — a reply of \"F16\" needs no interpreting"
-    fi
-else
-    echo "no labelled drawing: $( [ -f "$_step" ] || echo "no STEP beside the STL" )$( command -v "${FREECADCMD:-freecadcmd}" >/dev/null 2>&1 || echo "freecadcmd not found" )"
-fi

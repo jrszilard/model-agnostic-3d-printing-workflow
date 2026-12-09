@@ -187,7 +187,6 @@ def collect_visuals(
     *,
     primary_stem: str | None = None,
 ) -> dict[str, Any]:
-    labelled: list[dict[str, Any]] = []
     views: list[dict[str, Any]] = []
     docs_maps: list[dict[str, Any]] = []
     supports_plot: dict[str, Any] | None = None
@@ -195,17 +194,12 @@ def collect_visuals(
 
     if part_dir and (part_dir / "preview").is_dir():
         pdir = part_dir / "preview"
-        all_labelled = sorted(pdir.glob("*_labelled.png"))
         all_views = [p for p in sorted(pdir.glob("*.png")) if not p.name.endswith("_labelled.png")]
         if primary_stem:
             prefix = f"{primary_stem}_"
-            cur_labelled = [p for p in all_labelled if p.name.startswith(prefix)]
             cur_views = [p for p in all_views if p.name.startswith(prefix)]
-            if cur_labelled:
-                all_labelled = cur_labelled
             if cur_views:
                 all_views = cur_views
-        labelled = [file_info(p) for p in all_labelled]
         views = [file_info(p) for p in all_views]
 
     if part_dir and (part_dir / "docs").is_dir():
@@ -222,7 +216,6 @@ def collect_visuals(
 
     photorefs = find_photoref_images(part_dir, photoref_dir) if part_dir else []
     return {
-        "labelled_drawings": labelled,
         "views": views,
         "parts_maps": docs_maps,
         "supports_plot": supports_plot,
@@ -330,8 +323,8 @@ def build_rubric(
             "id": "visual_ground_truth",
             "title": f"Visual Ground-Truth Match (mode={mode})",
             "check": (
-                "Compare labelled drawings against design.purpose"
-                + (" AND the ground-truth photoref/ images" if has_photoref else "")
+                "Compare the 5-view renders and coded parts-map diagram (docs/*parts-map*.png) against design.purpose"
+                + (" AND the ground-truth/annotated photoref/ images" if has_photoref else "")
                 + (" AND the latest physical QA iteration verbatim bench reports" if has_qa else "")
                 + ": hunt for missing features, mirrored text/polarity, prose misreads (e.g. flat vs sloped surfaces or superseded concepts), or unintended regressions."
                 + (
@@ -448,13 +441,10 @@ def build_packet(
                 "content": bounded_src,
             }
 
-        # Geometry summary (verify.stamp + labelmap.json)
+        # Geometry summary (verify.stamp)
         vstamp = parse_stamp(resolved_part / "verify.stamp")
         stl = iterate.resolve_primary_stl(resolved_part, spec)
         primary_stem = stl.stem if stl else None
-        labelmap = None
-        if stl is not None:
-            labelmap = iterate.summarize_labelmap(resolved_part / "preview" / f"{stl.stem}.labelmap.json", max_faces=12)
         packet["geometry"] = {
             "verify_stamp": {
                 "exists": (resolved_part / "verify.stamp").is_file(),
@@ -464,7 +454,6 @@ def build_packet(
                 "version": (vstamp.get("version") or [None])[0],
             },
             "primary_stl": file_info(stl) if stl else None,
-            "labelmap": labelmap,
         }
 
         packet["qa_latest"] = find_latest_qa(resolved_part)
@@ -583,8 +572,7 @@ def build_packet(
         "text_chars": rough_chars,
         "approx_text_tokens": rough_chars // 4,
         "image_count_available": (
-            len(visuals["labelled_drawings"])
-            + len(visuals["views"])
+            len(visuals["views"])
             + len(visuals.get("parts_maps") or [])
             + (1 if visuals["supports_plot"] and visuals["supports_plot"]["exists"] else 0)
             + len(visuals["photoref"])
@@ -662,18 +650,9 @@ def format_markdown(packet: dict[str, Any]) -> str:
     geo = packet.get("geometry")
     if geo:
         lines.append("")
-        lines.append("## 3. Geometry & Face Telemetry")
+        lines.append("## 3. Geometry & Verification Stamp")
         vs = geo["verify_stamp"]
         lines.append(f"- `verify.stamp`: exists={vs['exists']} verdict=`{vs['verdict']}` geom=`{vs['geom']}` step=`{vs['step']}`")
-        lm = geo.get("labelmap")
-        if lm:
-            kinds = ", ".join(f"{k}:{v}" for k, v in sorted(lm["kinds"].items()))
-            lines.append(f"- `labelmap.json`: `{lm['path']}` ({lm['total_faces']} faces: {kinds})")
-            for f in lm.get("top_faces", [])[:10]:
-                rad = f" r={f['radius_mm']}mm" if "radius_mm" in f else ""
-                lines.append(
-                    f"  - `{f['id']}` {f['kind']} {f['area_mm2']}mm²{rad} centroid={f.get('centroid')} normal={f.get('normal')}"
-                )
 
     pl = packet.get("plate")
     if pl:
@@ -719,7 +698,6 @@ def format_markdown(packet: dict[str, Any]) -> str:
     lines.append("")
     lines.append("## 5. Visual Artifacts to Inspect (Exact Verified Disk Paths)")
     for label, key in (
-        ("Labelled orthographic drawings", "labelled_drawings"),
         ("5-view renders", "views"),
         ("Coded parts maps", "parts_maps"),
         ("Ground-truth photoref", "photoref"),
@@ -769,7 +747,7 @@ def format_markdown(packet: dict[str, Any]) -> str:
     lines.append("- Return a concise structured review with verdict `READY_FOR_HUMAN`, `REVISE`, or `ESCALATE`.")
     lines.append("- Use `REVISE` ONLY for blocking solid geometry, orientation/support, printability, spec-drift, or failed-gate defects.")
     lines.append("- If the exported solid and orientation match the brief and gates pass, use `READY_FOR_HUMAN` and list any optional probe-tightening ideas as `ADVISORY` (do not trigger rework solely for probe polish).")
-    lines.append("- For every finding, cite the exact face ID (`F01..`), probe ID, line number, or exact disk path.")
+    lines.append("- For every finding, cite the exact component/feature name, probe ID, line number, or exact disk path.")
     lines.append("- List each of the 5 rubric checks as `PASS`, `ADVISORY`, `DEFECT`, or `UNVERIFIED` (if an image was not inspected).")
     b = packet["budget_estimate"]
     lines.append("")

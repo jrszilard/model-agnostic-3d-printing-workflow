@@ -123,7 +123,7 @@ This is where most of the work happens, and it is nearly free.
 
 ```bash
 platform/pipeline/generate/build.sh parts/<cat>/<name>/src/<name>.py <outdir>   # → STL + STEP
-platform/pipeline/preview/render.sh <part.stl> <outdir>                         # → 5 views + labelled drawings
+platform/pipeline/preview/render.sh <part.stl> <outdir>                         # → 5 stamped views
 platform/pipeline/verify/verify.sh parts/<cat>/<name>                           # → PASS / FAIL vs spec.yaml
 ```
 
@@ -132,13 +132,11 @@ platform/pipeline/verify/verify.sh parts/<cat>/<name>                           
   planes, safe booleans, clean lofts, and pinned fonts. Retrieval (`platform/ai/retrieve.py`) suggests
   a proven pattern. Qualified joints are imported from the registry and never re-typed. Good
   generators assert their own invariants and refuse to export while `spec.yaml` disagrees.
-- **Render** produces five stamped views (`iso · iso_back · top · front · back`) plus three
-  **labelled drawings** whose face ids (`F16 round r3.20`) are read off the STEP. The views are stamped
+- **Render** produces five stamped views (`iso · iso_back · top · front · back`). The views are stamped
   with the geometry's id, so a picture can't be passed off as a different version.
-- **Present labelled, not bare.** You reply "F16 is too shallow", and an edge is "the edge between F07
-  and F12". Never "the front left bit above the peg", because that sentence is a guess the next
-  revision acts on.
-  On organic figures, where face labels drown, components are lettered on a render instead.
+- **Use coded parts maps and annotated photo references for revisions.** Pair the 5-view renders with
+  a colour-coded parts map (`docs/<part>-parts-map.png`) and annotated `photoref/` images so feedback
+  names meaningful regions (`N4`, `W1`) rather than vague prose or raw OCC face indices.
 - **Verify** splits by evidence class. Exact B-rep facts (valid STEP, closed solids, no bad faces),
   spec dimensions and declared probes **block**. Mesh heuristics and DFM (wall thickness, overhang)
   only **warn**. A part with no STEP is **unproven**, not passed.
@@ -196,7 +194,7 @@ What gets checked before you see it:
 
 **The handoff presents files, it doesn't summarize them.** Every path goes in front of you:
 `plate.3mf` (open it in PrusaSlicer), `plate_1.gcode` with time and grams, the five previews,
-`supports.png`, the labelled drawings, a geometry diff against the last physically proven version,
+`supports.png`, the coded parts map (`docs/<part>-parts-map.png`), a geometry diff against the last physically proven version,
 `slice_meta.json`, the explicitly *not-evaluated* `qualification_manifest.json`, and the source
 `.stl` in case you want to re-slice by hand. Artifact table: [workflow.md → The handoff](workflow.md).
 

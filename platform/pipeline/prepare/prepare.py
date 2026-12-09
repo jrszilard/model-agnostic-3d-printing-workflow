@@ -338,10 +338,8 @@ class Preparation:
             [[PIPELINE / "verify/verify.sh", self.part], *checks], [self.part / "verify.stamp"])
         preview = self.part / "preview"; stem = model.stem
         renders = [preview / f"{stem}_{v}.png" for v in VIEWS] + [preview / f"{stem}.stamp"]
-        renders += [preview / f"{stem}_{v}_labelled.png" for v in ("top", "front", "side")]
-        renders += [preview / f"{stem}.labelmap.json"]
         self.stage("render", {**common, "code": code_hash(PIPELINE / "preview"),
-            "tools": {k: self.tools[k] for k in ("openscad", "freecadcmd", "python")}},
+            "tools": {k: self.tools[k] for k in ("openscad", "python")}},
             [[PIPELINE / "preview/render.sh", model, preview]], renders)
         hooks = [scope.local_path(self.root, n) for n in self.recipe.get("post_hooks", [])]
         slice_key = {**common, "code": code_hash(PIPELINE / "slice", PIPELINE / "preview"),

@@ -14,7 +14,7 @@ First try to answer from the actual artifacts. If “yesterday's second plate”
 - **Fast digital loop** (seconds–minutes, nearly free): design → preview → verify. Refine here freely.
   Prefer the single-call wrapper **`platform/pipeline/iterate.sh <part-dir>`** (or in a consumer repo,
   **`scripts/platform/iterate.sh <part-dir>`**) — it runs `build.sh -> verify.sh -> render.sh` in one
-  command, prints a `<40`-line numeric digest (`labelmap.json` + failed dims/probes) without loading
+  command, prints a `<40`-line numeric digest (scalars + failed dims/probes) without loading
   preview PNGs on every pass, locks `spec.yaml` (`--lock-spec`) against silent drift, and triggers a
   2-strike `ESCALATE` circuit breaker before an execution loop thrashes. Before human print approval,
   build a read-only audit bundle with **`platform/pipeline/review_packet.py <part-or-plate-dir> --markdown`**
@@ -127,7 +127,7 @@ platform bench supplies `--root "$PWD"` to `platform/pipeline/prepare/prepare.sh
 resolves the canonical owner and aggregates missing dependencies, checkpoints, tools and presets
 before CAD. A linked worktree is not a physical delivery root.
 
-The coordinator owns every existing stage and required review artifact, including labelled views
+The coordinator owns every existing stage and required review artifact, including the 5-view renders
 and the zero-support plot. Exact producer/dependency/tool/config/output hashes govern reuse;
 unrelated part dirt and unrelated HEAD changes do not. A changed generator with yesterday's mesh
 is stale even if committed. Required source identity is **part + actual declared dependencies**,
@@ -150,11 +150,10 @@ invalidation and the supported producer/one-primary-model scope.
    ▼
  ① SPEC (you + me) → spec.yaml. 3 required fields: critical dimension(s) · fit type ·
    │                pass criteria ("snaps in? y/n"). AI infers the rest. Ambiguity resolved HERE —
-   │                a sketch/blueprint kills it fastest. If prose yields two spatial interpretations,
-   │                render a LABELLED ORTHOGRAPHIC PLAN/SECTION (`preview/decision-drawing.sh`,
-   │                which names every face off the STEP) and ask against those ids and the datum
-   │                axes; perspective is not a coordinate system, and a described area is a guess
-   │                the next revision acts on.
+   │                a sketch/blueprint or annotated photo reference (`photoref/`) kills it fastest.
+   │                If prose yields two spatial interpretations, present a coded parts-map diagram
+   │                (`docs/<part>-parts-map.png`) or an annotated reference photo and ask against
+   │                those named feature codes and datum axes.
    │                Every critical nominal records provenance: measured · standard · estimated ·
    │                placeholder. Fit-critical values block unless measured/standard.
    │                Declare `design.mode: restore|originate`. Restore identifies a source and every
@@ -179,10 +178,12 @@ invalidation and the supported producer/one-primary-model scope.
    │                print orientation re-opens the coupon gate — the gate will say so.
    ▼
  ╔══ ② FAST DIGITAL LOOP (cheap) ═══════════════════════════════╗
- ║  design → preview → PRESENT LABELLED → you point → refine     ║   I drive; you steer
- ║  render.sh emits 5 views AND 3 labelled drawings; PRESENT THE ║
- ║  LABELLED ONES for any revision decision. You reply "F16 is   ║
- ║  too shallow" — never "the front left face above the peg".    ║
+ ║  design → preview (5 views + parts map) → you point → refine  ║   I drive; you steer
+ ║  render.sh emits 5 shaded views (`iso · iso_back · top ·      ║
+ ║  front · back`); pair with `docs/<part>-parts-map.png`,       ║
+ ║  `<part>/VERSIONS.png`, and annotated `photoref/` images so   ║
+ ║  revisions name meaningful features (`N4`, `W1`, `v2`), not   ║
+ ║  vague prose or arbitrary OCC face numbers.                   ║
  ║  probe the final solid; freeze mating ROIs with fit-core.     ║
  ║  Fastener: assert stack-up/containment; preview real access.  ║
  ║  loop until GREEN                                             ║
@@ -236,36 +237,25 @@ invalidation and the supported producer/one-primary-model scope.
 
 ## Presenting geometry for a revision decision (REQUIRED)
 
-Whenever I show you geometry and ask what to change, I present the **labelled** drawings, not the
-bare renders. `preview/render.sh` emits both, so there is nothing extra to run:
+Whenever I show you geometry and ask what to change, I present the **5-view renders** alongside the
+part's **coded parts map** (`docs/<part>-parts-map.png`), **version contact sheet**
+(`<part>/VERSIONS.png`), and **annotated photo references** (`photoref/`):
 
 ```
-<part>/preview/<stem>_{top,front,side}_labelled.png   the drawings you look at
-<part>/preview/<stem>.labelmap.json                   id -> kind, area, radius, centroid, normal
+<part>/preview/<stem>_{iso,iso_back,top,front,back}.png   5 stamped shaded views of the exported STL
+<part>/docs/<part>-parts-map.png                          colour-coded functional regions + legend
+<part>/VERSIONS.png                                       visual version lineup (v1, v2, ...)
 ```
 
-Every callout is a real face read off the STEP — `F16` is one surface, with a type (flat / round /
-taper / curve), a size and a position. You reply **"F16 is too shallow"** and I go straight to that
-surface. The alternative — "the front left face, slightly above the peg" — is a sentence I have to
-guess at, and the next revision acts on my guess. Resolving that ambiguity is the single largest
-measured gain in the 2026 text-to-CAD literature (Pro-CAD, arXiv:2602.03045: 1–2 clarifying
-questions took mean Chamfer 7.80 → 0.63), and a label removes the need to ask at all.
-
-Referring to an **edge**: name the two faces that meet at it — "the edge between F07 and F12". The
-labelmap carries both centroids and normals, and the STEP holds the shared edge as a real entity,
-so that resolves exactly.
-
-Ids are sorted geometrically, not by export order, so they survive a rebuild of unchanged geometry.
-Each face also carries a `fingerprint`, so if a revision moved things I can tell you "what you
-called F07 is now F09" rather than silently answering about the wrong surface.
-
-Parts with no STEP (OpenSCAD-only, or no parametric source) cannot be labelled this way — for those,
-hand-authored callouts via `plan-drawing.py --annotations` are still the fallback.
+Automatic STEP face-index wireframes (`*_labelled.png` with raw OCC numbers like `F89` or `F138`)
+are no longer generated by `render.sh`: raw B-rep face indices carry no semantic meaning, renumber
+across boolean edits, and waste build time and vision tokens. Instead, use coded parts maps and
+annotated photo references where every label names a real functional region.
 
 ### A coded parts map for a part under fit iterations (REQUIRED)
 
-F-ids name single faces, and they renumber when a revision moves geometry. A part that goes round
-the fit loop with you (print it, fit it, say what holds it up, print the next) also needs names for
+A part that goes round
+the fit loop with you (print it, fit it, say what holds it up, print the next) needs names for
 **areas**: the inner wall, the notch over the rib, the corner block. For such a part I keep a
 **parts map**: one picture rendered from the CAD in which every area has a short code (`T1` top
 cover, `Q5` front wall, `W1` inner wall, `N4` the notch through it ...), coloured the same on every
@@ -280,7 +270,7 @@ from multi-iteration fit parts (e.g., an adjuster-bolt or coat-hook parts map sc
    feature that matters, a plan from below) and a small one as printed, on its props. Hold the part
    the way you hold it, and name the sides by what you can see (the tab-mark edge, the H side).
 2. **Regenerate it with every iteration**, in the same commit as the CAD, and send it with every
-   handoff next to the labelled previews. Its heading reads the version from the CAD (`STEM`), so a
+   handoff next to the 5-view previews. Its heading reads the version from the CAD (`STEM`), so a
    stale copy cannot pass for the new one.
 3. **Ask and answer by code.** Questions name codes ("does N4 clear the ridge?"); so do your replies
    ("N4 needs 1.5 more"). A new feature with no code gets one in the same commit. A feature that goes
@@ -365,8 +355,8 @@ open and inspect them. Builds land in `build/<name>/`:
 | Verified G-code | `build/<name>/plate_1.gcode` | ASCII input to all verification/preview tools and default upload (also quote time + filament g). Optional `handoff.sh --bgcode` selects `plate_1.bgcode` instead; present **both** paths. See [supervised transfer and recovery](prusalink-send.md). |
 | Previews | `build/<name>/*_{iso,iso_back,top,front,back}.png` | quick visual without opening the GUI. FIVE views: iso/top/front cannot show a back face, and a mirrored deboss label shipped that way once (`7a9f08c`) |
 | **Supports** | `build/<name>/supports.png` | FRONT/SIDE/TOP of **support vs model** + support-% of extrusion, via `preview/plot-supports.py` on the gcode — so the *supports* are visible for review, not just the model (the model preview can't show them) |
-| **Decision drawing** | `<part>/preview/*_labelled.png` · `*.labelmap.json` · `.stamp` | labelled orthographic real-mesh drawing. REQUIRED when approval/placement depends on named edges, faces, handedness or a datum. **Generate with `preview/decision-drawing.sh <part_dir>`** — it reads the STEP, names every notable face (`F07 round r3.20`) and feeds `plan-drawing.py`. The labels exist so the REPLY is unambiguous: say "F12 is too shallow", not "the curved bit near the top on the left". `plan-drawing.py --annotations` still takes hand-written callouts for anything the face map cannot express. |
 | **Parts map** (a part in fit iterations) | `<part>/docs/*parts-map.png` (from the part's `parts_map_drawing.py`) | every area coded from the CAD and regenerated with each iteration, so a question and its answer name codes ("N4 needs 1.5 more"), not shapes. REQUIRED for a part going round the fit loop with you: see "A coded parts map for a part under fit iterations" |
+| **Annotated photo references & version sheet** | `photoref/<part>/...` · `<part>/VERSIONS.png` | ground-truth physical photos with measured/annotated datums and the visual `vN` version lineup so revisions point at real features and version numbers |
 | **How you'll use it** (a mechanism) | in the handoff message | three to five lines: how it goes on, is worked and comes off, and from which side, so a wrong assumption is seen before the print. REQUIRED for anything that clips, slides, hangs, flexes or carries a load: see "The mechanism sheet" |
 | **Working model** (pieces that move against each other) | the artifact page | every piece in place, each mover through its steps, the gap between the pieces that must stay apart at every step, the build's check lines |
 | **Section** (internal mechanisms) | `build/<name>/*-section.png` | a thin-slab cut through the feature axis. REQUIRED whenever the part's mechanism is internal (a compliant pocket, a captured spring, a blind joint): iso/top/front structurally *cannot* show it, and a spring-panel coupon reached this gate three times on renders that hid a wall varying 0.50→9.75 mm. Cut a ~1 mm slab from the STEP, render it `--projection=ortho` |

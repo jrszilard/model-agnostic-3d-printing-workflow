@@ -467,7 +467,7 @@ def run_iterate(
     vparsed["returncode"] = vproc.returncode
     report["verify"] = vparsed
 
-    # 4. Render + Labelmap stage (run whenever primary STL exists and not --no-render)
+    # 4. Render stage (run whenever primary STL exists and not --no-render)
     stl = resolve_primary_stl(part_dir, spec)
     if not no_render and stl is not None:
         preview_dir = part_dir / "preview"
@@ -488,21 +488,11 @@ def run_iterate(
             )
             if (preview_dir / name).is_file()
         ]
-        labelled_present = [
-            str(preview_dir / name)
-            for name in (
-                f"{stem}_top_labelled.png",
-                f"{stem}_front_labelled.png",
-                f"{stem}_side_labelled.png",
-            )
-            if (preview_dir / name).is_file()
-        ]
         report["render"] = {
             "status": "ok" if rproc.returncode == 0 else "fail",
             "stl": str(stl),
             "geom_id": geom_match.group(1) if geom_match else None,
             "views": views_present,
-            "labelled_drawings": labelled_present,
         }
         if rproc.returncode != 0:
             report["render"]["error_tail"] = [l for l in rout.splitlines() if l.strip()][-8:]
@@ -590,8 +580,7 @@ def format_text(report: dict[str, Any]) -> str:
     r = report["render"]
     if r.get("status") == "ok":
         lines.append(
-            f"render: OK [geom {r.get('geom_id') or '?'}] views={len(r.get('views', []))} "
-            f"labelled={len(r.get('labelled_drawings', []))}"
+            f"render: OK [geom {r.get('geom_id') or '?'}] views={len(r.get('views', []))}"
         )
     elif r.get("status") == "fail":
         lines.append("render: FAIL")

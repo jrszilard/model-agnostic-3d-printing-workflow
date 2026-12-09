@@ -299,7 +299,8 @@ if [ -n "$PART" ]; then
         # Everything else in preview/ is context — other components, hero shots, mockups. Shown so
         # it is on the table, never a block: it is not claiming to depict this plate.
         for f in "${pv[@]}"; do
-            b=$(basename "$f" .png); b=${b%_iso}; b=${b%_top}; b=${b%_front}
+            case "$f" in *_labelled.png) continue ;; esac
+            b=$(basename "$f" .png); b=${b%_iso_back}; b=${b%_iso}; b=${b%_top}; b=${b%_front}; b=${b%_back}
             g=$(stamp_get "$PART/preview/$b.stamp" geom)
             if [ -n "$g" ] && geom_on_plate "$g"; then continue; fi
             row "$f" "context (not on this plate)"
@@ -307,31 +308,6 @@ if [ -n "$PART" ]; then
     else
         row "$PART/preview/*.png" "*** MISSING — run preview/render.sh ***"; miss=1
     fi
-fi
-
-# Labelled decision drawings. The point of these is the REPLY: approval is a conversation, and
-# "F12 is too shallow" is actionable where "the curved bit near the top on the left" is a guess the
-# next revision acts on. Presented, never required — an OpenSCAD-only part has no faces to name.
-if [ -n "$SPEC_PARTS" ]; then
-    echo
-    echo "DECISION DRAWINGS (point at a label, do not describe the area)"
-    _found_drawing=0
-    while IFS= read -r _pd; do
-        [ -n "$_pd" ] || continue
-        shopt -s nullglob
-        _dw=("$_pd"/preview/*_labelled.png)
-        _lm=("$_pd"/preview/*.labelmap.json)
-        shopt -u nullglob
-        for _d in "${_dw[@]}"; do row "$_d" "labelled faces"; _found_drawing=1; done
-        for _m in "${_lm[@]}"; do row "$_m" "id -> surface type, area, centroid"; done
-        if [ ${#_dw[@]} -eq 0 ] && [ -d "$_pd/step" ] && compgen -G "$_pd/step/*.step" >/dev/null; then
-            echo "  none for $(basename "$_pd") — it has a STEP, so it can have them:"
-            echo "      platform/pipeline/preview/decision-drawing.sh $_pd"
-        fi
-    done <<EOF
-$SPEC_PARTS
-EOF
-    [ "$_found_drawing" = 0 ] && echo "  (review will fall back to describing areas in prose)"
 fi
 
 # Spec truth is cheap and deterministic: a fit-critical estimated/placeholder nominal may make a

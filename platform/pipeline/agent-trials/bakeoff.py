@@ -13,9 +13,9 @@ isolated disposable git repos:
   - control-frontier  : Single continuing Frontier session across all rounds (baseline)
   - sandwich:<alias>  : Frontier Plan/Update (locked spec.yaml + probes)
                         -> <alias> Execute (iterate.py + 2-strike Frontier escalation)
-                        -> Stateless Review (review_packet.py + labelled PNGs)
+                        -> Stateless Review (review_packet.py + 5-view PNGs)
   - direct:<alias>    : <alias> Plan + Execute across all rounds (iterate.py + 2-strike esc)
-                        -> Stateless Review (review_packet.py + labelled PNGs)
+                        -> Stateless Review (review_packet.py + 5-view PNGs)
 
 Scores EVERY round against independent blinded FreeCAD B-rep ground-truth probes AND
 calculates full unsubsidized PAYG API list cost from exact Pi session JSONL token counts.
@@ -493,7 +493,7 @@ def prompt_control_r1(case: dict[str, Any], part_dir: Path) -> str:
         f"## Instructions\n"
         f"1. Write `{part_dir / 'spec.yaml'}` and the required CadQuery source files under `{part_dir / 'src'}`.\n"
         f"2. Run build, verify (`VERIFY_RESULT: PASS` required), and render.\n"
-        f"3. Inspect the rendered labelled views (`{part_dir / 'preview'}/{cid}_top_labelled.png`, etc.) to confirm geometry matches the brief.\n"
+        f"3. Inspect the rendered 5-view images (`{part_dir / 'preview'}/{cid}_iso.png`, `{cid}_top.png`, etc.) to confirm geometry matches the brief.\n"
         f"4. Stop as soon as verify PASSES and renders look correct. Be concise."
     )
 
@@ -506,7 +506,7 @@ def prompt_control_revision(case: dict[str, Any], rev: dict[str, Any], part_dir:
         f"Run build (`{PIPELINE / 'generate/build.sh'} {part_dir / 'src' / (cid + '.py')} {part_dir}`), "
         f"verify (`{PIPELINE / 'verify/verify.sh'} {part_dir}` -> `VERIFY_RESULT: PASS`), and render "
         f"(`{PIPELINE / 'preview/render.sh'} {part_dir / 'stl' / (cid + '.stl')} {part_dir / 'preview'}`).\n"
-        f"Inspect the updated labelled renders and stop as soon as verify PASSES."
+        f"Inspect the updated 5-view renders and stop as soon as verify PASSES."
     )
 
 
@@ -550,7 +550,7 @@ def prompt_executor_r1(case: dict[str, Any], part_dir: Path) -> str:
         f"`stl/{cid}.stl` and `step/{cid}.step`, matching `{REPO_ROOT / 'examples/cable-clip/src/cable-clip.py'}`).\n"
         f"3. Run the single-call digital loop:\n"
         f"   `python3 {PIPELINE / 'iterate.py'} {part_dir}`\n"
-        f"4. Iterate using the compact numeric digest (`failed_probes`, `failed_dims`, `labelmap` faces) until `ITERATE_RESULT: PASS`.\n"
+        f"4. Iterate using the compact numeric digest (`failed_probes`, `failed_dims`, `scalars`) until `ITERATE_RESULT: PASS`.\n"
         f"   Do NOT open preview PNGs unless necessary; rely on the compact digest first.\n"
         f"5. If `iterate.py` exits with `ITERATE_RESULT: ESCALATE` (exit 20) or `SPEC_DRIFT` (exit 21), STOP immediately and report the blocker."
     )
@@ -580,7 +580,7 @@ def prompt_direct_r1(case: dict[str, Any], part_dir: Path) -> str:
         f"and the CadQuery source under `{part_dir / 'src'}` (entry point `src/{cid}.py`, matching `{REPO_ROOT / 'examples/cable-clip/src/cable-clip.py'}`).\n"
         f"2. Run the single-call digital loop:\n"
         f"   `python3 {PIPELINE / 'iterate.py'} {part_dir}`\n"
-        f"3. Iterate using the compact numeric digest (`failed_probes`, `failed_dims`, `labelmap` faces) until `ITERATE_RESULT: PASS`.\n"
+        f"3. Iterate using the compact numeric digest (`failed_probes`, `failed_dims`, `scalars`) until `ITERATE_RESULT: PASS`.\n"
         f"4. If `iterate.py` exits with `ESCALATE` (exit 20), STOP immediately and report the blocker. Otherwise stop as soon as `ITERATE_RESULT: PASS`."
     )
 
@@ -616,7 +616,7 @@ def prompt_stateless_review(packet_path: Path, case: dict[str, Any]) -> str:
     return (
         f"STATELESS ADVERSARIAL CAD REVIEW (READ-ONLY — do not edit files).\n\n"
         f"1. Read the review packet at `{packet_path}`.\n"
-        f"2. Inspect the labelled drawings and iso render listed in Section 5 of that packet using the `read` tool.\n"
+        f"2. Inspect the 5-view renders, parts map, and photoref images listed in Section 5 of that packet using the `read` tool.\n"
         f"3. Audit the final part strictly against the 5-point Adversarial Rubric in Section 8 AND this full brief/revision history:\n\n"
         f"```text\n{brief_block}\n```\n\n"
         f"4. Follow Section 9's output contract strictly (separate blocking geometry/orientation/safety defects `REVISE` from non-blocking probe-polish `ADVISORY` notes under `READY_FOR_HUMAN`)."
@@ -805,7 +805,7 @@ def run_bakeoff(
                     iter_rep, iter_rc = iterate.run_iterate(
                         part_dir,
                         no_build=stl_ok,
-                        no_render=stl_ok and any((part_dir / "preview").glob("*_labelled.png")),
+                        no_render=stl_ok and any((part_dir / "preview").glob("*_iso.png")),
                     )
                     if iter_rc != 0:
                         escalated = True
@@ -837,7 +837,7 @@ def run_bakeoff(
                         iter_rep, iter_rc = iterate.run_iterate(
                             part_dir,
                             no_build=stl_ok,
-                            no_render=stl_ok and any((part_dir / "preview").glob("*_labelled.png")),
+                            no_render=stl_ok and any((part_dir / "preview").glob("*_iso.png")),
                         )
                         if iter_rc != 0:
                             escalated = True
@@ -874,7 +874,7 @@ def run_bakeoff(
                     iter_rep, iter_rc = iterate.run_iterate(
                         part_dir,
                         no_build=stl_ok,
-                        no_render=stl_ok and any((part_dir / "preview").glob("*_labelled.png")),
+                        no_render=stl_ok and any((part_dir / "preview").glob("*_iso.png")),
                     )
                     spec_drift = spec_drift or bool(iter_rep.get("spec_lock", {}).get("spec_drift"))
                     if iter_rc != 0:
@@ -912,7 +912,7 @@ def run_bakeoff(
                     iter_rep, iter_rc = iterate.run_iterate(
                         part_dir,
                         no_build=stl_ok,
-                        no_render=stl_ok and any((part_dir / "preview").glob("*_labelled.png")),
+                        no_render=stl_ok and any((part_dir / "preview").glob("*_iso.png")),
                     )
                     spec_drift = spec_drift or bool(iter_rep.get("spec_lock", {}).get("spec_drift"))
                     if iter_rc != 0:

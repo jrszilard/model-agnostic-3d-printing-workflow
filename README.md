@@ -8,12 +8,12 @@ Bring any AI coding/CAD agent (Claude, Codex, Gemini, Pi, local models) — or w
 
 AI models can write decent parametric CAD, but they cannot physically measure a mating part, verify that a slicer respected supports/bed bounds, or safely authorize a printer upload. This workflow separates:
 
-- **Propose & iterate (AI or human):** write parametric CAD (`src/`), render five views + face-labelled drawings, refine in the fast digital loop.
+- **Propose & iterate (AI or human):** write parametric CAD (`src/`), render five views + coded parts maps, refine in the fast digital loop.
 - **Verify deterministically (code):** check OCCT B-rep validity, dimension provenance, final-solid probes, slice/toolpath integrity, per-ID plate inventory, and artifact SHA-256 bindings.
 - **Decide & attest (human only):** approve every upload (`APPROVED=1`), inspect real prints, record physical measurements, and confirm releases (`CONFIRMED=1`).
 
 ```text
-idea / measurements ─► spec.yaml ─► build (STL + STEP) ─► render (5 views + face labels)
+idea / measurements ─► spec.yaml ─► build (STL + STEP) ─► render (5 views + parts map)
                                           ▲                        │
                                           │    fast digital loop   ▼
                                           └────── refine ◄─── verify (B-rep + probes + spec)
@@ -109,7 +109,7 @@ $EDITOR ~/.config/3d-printing-workflow/prusalink.env
 | `platform/pipeline/gates.txt` & `gates.py` | Machine-checked gate & exit-code registry (`gates.py list`, `gates.py exit 15`) |
 | `platform/pipeline/plate_inventory.py` | Requested-vs-3MF-vs-G-code per-ID piece count verification |
 | `platform/pipeline/plate_scope.py` | Explicit scope-hold marker when a ready plate does not match the current brief |
-| `platform/pipeline/iterate.py` & `iterate.sh` | Single-command `build → verify → render → labelmap` loop with `spec_lock` drift guard & 2-strike `ESCALATE` |
+| `platform/pipeline/iterate.py` & `iterate.sh` | Single-command `build → verify → render` loop with `spec_lock` drift guard & 2-strike `ESCALATE` |
 | `platform/pipeline/review_packet.py` | Read-only stateless adversarial review bundle with verified visible disk paths |
 | `platform/pipeline/memory/` | Deterministic local SQLite + FTS5 evidence index (`evidence_index.py`, read-only `evidence_query.py`) |
 | `platform/pipeline/{generate,preview,verify,slice,handoff,send,prepare}/` | End-to-end deterministic pipeline stages (incl. `verify/mesh_verify.py` for `geometry_kind: implicit-mesh`) |

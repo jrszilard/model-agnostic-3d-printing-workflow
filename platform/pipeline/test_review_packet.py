@@ -55,23 +55,15 @@ class ReviewPacketTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.part = self.root / "parts" / "clips" / "clip-demo"
-        for sub in ("src", "stl", "step", "preview", "qa/iterations"):
+        for sub in ("src", "stl", "step", "preview", "docs", "qa/iterations"):
             (self.part / sub).mkdir(parents=True)
         (self.part / "spec.yaml").write_text(SAMPLE_SPEC, encoding="utf-8")
         (self.part / "src" / "clip-demo.py").write_text("# demo generator\nprint('ok')\n", encoding="utf-8")
         (self.part / "stl" / "clip-demo.stl").write_bytes(b"solid s\nendsolid s\n")
         (self.part / "verify.stamp").write_text("verdict=PASS\ngeom=abcd1234\nstep=step/clip-demo.step\n", encoding="utf-8")
         (self.part / "preview" / "clip-demo_iso.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
-        (self.part / "preview" / "clip-demo_top_labelled.png").write_bytes(b"\x89PNG\r\n\x1a\nfake2")
-        (self.part / "preview" / "clip-demo.labelmap.json").write_text(
-            json.dumps({
-                "source": "../step/clip-demo.step",
-                "faces": [
-                    {"id": "F01", "kind": "flat", "area_mm2": 180.0, "centroid": [0, 0, 0], "normal": [0, 0, -1], "labelled": True}
-                ],
-            }),
-            encoding="utf-8",
-        )
+        (self.part / "preview" / "clip-demo_top_labelled.png").write_bytes(b"\x89PNG\r\n\x1a\nignored_labelled")
+        (self.part / "docs" / "clip-demo-parts-map.png").write_bytes(b"\x89PNG\r\n\x1a\nmap")
         (self.part / "qa" / "iterations" / "2026-11-29-iter1.yaml").write_text(
             "schema: 1\nobservations: bore was 0.15 mm tight on rod\n",
             encoding="utf-8",
@@ -90,7 +82,9 @@ class ReviewPacketTests(unittest.TestCase):
         self.assertIn("Advisory review packet only", pkt["authority"])
         self.assertEqual(pkt["target_kind"], "part")
         self.assertFalse(pkt["spec_audit"]["spec_lock"]["spec_drift"])
-        self.assertEqual(len(pkt["visual_artifacts"]["labelled_drawings"]), 1)
+        self.assertNotIn("labelled_drawings", pkt["visual_artifacts"])
+        self.assertEqual(len(pkt["visual_artifacts"]["views"]), 1)
+        self.assertEqual(len(pkt["visual_artifacts"]["parts_maps"]), 1)
         self.assertEqual(len(pkt["visual_artifacts"]["photoref"]), 1)
         self.assertIsNotNone(pkt["qa_latest"])
         self.assertEqual(len(pkt["adversarial_rubric"]), 5)
@@ -98,8 +92,9 @@ class ReviewPacketTests(unittest.TestCase):
         md = review_packet.format_markdown(pkt)
         self.assertIn("INTACT", md)
         self.assertIn("oem-side.jpg", md)
+        self.assertIn("clip-demo-parts-map.png", md)
+        self.assertNotIn("clip-demo_top_labelled.png", md)
         self.assertIn("bore was 0.15 mm tight", md)
-        self.assertIn("F01", md)
         # Never hide paths inside markdown links for artifact listings
         self.assertNotIn("](", md)
 
@@ -154,9 +149,7 @@ class ReviewPacketTests(unittest.TestCase):
 
         pkt = review_packet.build_packet(self.part, state_dir=self.state)
         view_names = [Path(v["path"]).name for v in pkt["visual_artifacts"]["views"]]
-        lbl_names = [Path(v["path"]).name for v in pkt["visual_artifacts"]["labelled_drawings"]]
         self.assertEqual(view_names, ["clip-demo_iso.png"])
-        self.assertEqual(lbl_names, ["clip-demo_top_labelled.png"])
         md = review_packet.format_markdown(pkt)
         self.assertIn("finger tab drooped without supports", md)
         self.assertNotIn("/usr/share/fonts/F99.ttf", md)
